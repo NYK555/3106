@@ -1,8 +1,8 @@
 {
-  "version": "3.2.15",
-  "build": 43,
-  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.15",
-  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.15/3106-3.2.15-unsigned.ipa",
-  "notes": "修复 pe_v2 从未能接管目标物理页的根本原因：找到 wired 页后只调用了 mach_vm_deallocate，没有先 surface_munlock，该物理页仍被 IOSurface 钉住、不会回到内核空闲链表，因此 socket 喷雾永远落不到这一页上（日志中从不出现 pcbStartOffset）。现在释放前先解绑 IOSurface，物理页可被重新分配。同时把 OOB 读取预算从实际 100 次恢复到注释所述的 600 次，并为竞态等待加上防挂死保护。",
+  "version": "3.2.16",
+  "build": 44,
+  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.16",
+  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.16/3106-3.2.16-unsigned.ipa",
+  "notes": "提高 A18/A18 Pro 内核链单次成功率：此前任一页 OOB 读取重试落空都会以 FAILURE(-90) 中止整次运行，六次找到 wired 页后即整轮作废、需靠重启重掷骰子；现改为跳过该页继续扫描，且失败后不再把 seekingOffset 重置为 0 反复重扫同一批页。失败路径清理与写入校验保持不变。",
   "published": "2026-12-21"
 }

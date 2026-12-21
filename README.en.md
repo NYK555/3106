@@ -18,9 +18,9 @@
 
 | Item | Value |
 | --- | --- |
-| Version | **3.2.15** (stable, build 43) |
-| Current release | **v3.2.15** (build 43, 2026-12-21: fixes `pe_v2` never being able to take over the target physical page. After a wired page was found, only `mach_vm_deallocate()` ran: without `surface_munlock()` first the IOSurface kept the page pinned, so it never returned to the kernel free list and the socket spray could never land on it (which is why `pcbStartOffset` never appeared in the log). The IOSurface is now released before deallocating. The OOB read budget is restored from an effective 100 attempts to 600, and the race waits now bail out instead of hanging. The 3.2.13 failure cleanup and 3.2.14 write verification are unchanged, so retrying in-app still works. SHA256 per `dist/SHA256SUMS.txt`) |
-| Previous release | **v3.2.14** (build 42, 2026-12-21: fixes the kernel panic that rebooted the device and left it stuck on the spinner after retrying. `physical_oob_write_mo()` never checked whether the race was won and blind-wrote 20 4KB payloads per call, corrupting kernel objects such as `inpcb`; it now writes once and the caller verifies the target field. SHA256 per `dist/SHA256SUMS.txt`) |
+| Version | **3.2.16** (stable, build 44) |
+| Current release | **v3.2.16** (build 44, 2026-12-21: raises the single-run success rate of the A18 / A18 Pro kernel chain. Previously any page whose OOB read exhausted its retries called `FAILURE(-90)` and threw away the whole run: only 6 of 131072 pages were examined before aborting, so success usually required a reboot to reshuffle the race window. A failed page now just skips ahead, and a failed takeover no longer resets `seekingOffset` to 0 and re-scans the same pages. The 3.2.15 `surface_munlock` fix and the 3.2.14 write verification are unchanged. SHA256 per `dist/SHA256SUMS.txt`) |
+| Previous release | **v3.2.15** (build 43, 2026-12-21: fixes `pe_v2` never being able to take over the target physical page. After a wired page was found, only `mach_vm_deallocate()` ran: without `surface_munlock()` first the IOSurface kept the page pinned, so it never returned to the kernel free list. Confirmed on device: kernel r/w and sandbox escape both succeed. SHA256 per `dist/SHA256SUMS.txt`) |
 | Supported systems | iOS 17.0–18.7.1 · 26.0–26.6.1 · 26.7–26.7.2 · 27.0–27.2 · 27.3 beta 1 (build-gated, `24C5037i`) |
 | Access backend | kernel / `bad_query` / `worse_query` (selected automatically by OS version) |
 | UI languages | Simplified Chinese · English · Vietnamese · Korean |
@@ -54,6 +54,7 @@
 
 | Version | Main changes |
 | --- | --- |
+| **3.2.16** | Raises the single-run success rate of the A18 / A18 Pro kernel chain. Previously any page whose OOB read exhausted its retries called `FAILURE(-90)` and threw away the whole run: only 6 of 131072 pages were examined before aborting, so success usually required a reboot to reshuffle the race window. A failed page now just skips ahead, and a failed takeover no longer resets `seekingOffset` to 0 and re-scans the same pages. The 3.2.15 `surface_munlock` fix and the 3.2.14 write verification are unchanged |
 | **3.2.15** | Fixes `pe_v2` never being able to take over the target physical page. After a wired page was found, only `mach_vm_deallocate()` ran: without `surface_munlock()` first the IOSurface kept the page pinned, so it never returned to the kernel free list and the socket spray could never land on it (which is why `pcbStartOffset` never appeared in the log). The IOSurface is now released before deallocating. The OOB read budget is restored from an effective 100 attempts to 600, and the race waits now bail out instead of hanging |
 | **3.2.14** | Fixes the kernel panic that rebooted the device and left it stuck on the spinner after retrying. `physical_oob_write_mo()` never checked whether the race was won: it blind-wrote 20 4KB payloads per call, so a cycle that lost the race still pushed data at the wrong physical page and corrupted kernel objects such as `inpcb`. It now writes once and the caller verifies the `icmp6filt` field by reading it back before retrying; a failed verify-read aborts with `-91` instead of writing again. The outer retry limit stays at 5 so failing runs cannot loop back into the write path |
 | **3.2.13** | Fixes the always-failing retry after a kernel-chain failure on A18 / A18 Pro. `pe_v2` aborts via `FAILURE()` → `longjmp`, which skipped the tail cleanup, so 131072 mlocked wired pages (2GB) and their IOSurfaces, plus every round's search mapping / `memory_object` / sockets, stayed alive in the process. Retrying then could not reallocate 2GB and `IOSurfaceCreate(PurpleGfxMem)` returned `NULL`, aborting with `-1` (`Failed to create surface`) — a different failure from the original `-90`. New `pe_v2_cleanup()` runs from both the `setjmp` failure path and the race-thread failure path, releasing wired pages (`surface_munlock` for the IOSurfaces), the search mapping, `memory_object` and buffers; the success path reuses it. In-app retry now works without killing the process |
@@ -116,7 +117,7 @@ The IPA is unsigned and must be signed with your own tool (LCSign / Sideloadly /
 
 **iOS 26.7+ / 27.x must keep the App Group entitlement** (Sideloadly drops it; use Impactor or Xcode).
 
-Current build: `3106-3.2.15-unsigned.ipa` / build 43. On iOS 17/18, tap the Unlock banner at the top of the main screen once per launch; on A18 / A18 Pro devices (iPhone 16 and later) a failed chain can be retried in-app since 3.2.13 releases the 2GB wired allocation, so killing the process is no longer required. Overwrite installs no longer replay onboarding.
+Current build: `3106-3.2.16-unsigned.ipa` / build 44. On iOS 17/18, tap the Unlock banner at the top of the main screen once per launch; on A18 / A18 Pro devices (iPhone 16 and later) a failed chain can be retried in-app since 3.2.13 releases the 2GB wired allocation, so killing the process is no longer required. Overwrite installs no longer replay onboarding.
 
 ## Download & update check
 
@@ -124,7 +125,7 @@ The in-app update check uses **Gitee** (the old GitHub account is suspended; Git
 
 - Releases: <https://gitee.com/tangzhanyuan/3106/releases>
 - Update manifest: <https://gitee.com/tangzhanyuan/3106/raw/3106/update.json>
-- Current build: `3106-3.2.15-unsigned.ipa` / build 43, SHA256 per `dist/SHA256SUMS.txt`
+- Current build: `3106-3.2.16-unsigned.ipa` / build 44, SHA256 per `dist/SHA256SUMS.txt`
 - GitHub Releases is an IPA mirror only and is not used by the in-app updater.
 
 ## License

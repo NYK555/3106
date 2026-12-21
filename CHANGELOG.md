@@ -4,6 +4,46 @@ All notable user-facing changes are documented in this file.
 
 ## [Unreleased]
 
+## [3.2.16 (44)] - 2026-12-21
+
+### Fixed
+
+- **A18 / A18 Pro 内核链单次成功率低，常常只能靠重启后重试成功**：任一页 OOB 读取重试落空即中止整次运行。
+
+  #### 根因
+
+  `physical_oob_read_mo_with_retry()` 在 5 次外层重试全部落空后直接 `FAILURE(FAIL_OOB_RETRY_EXHAUSTED)`（`-90`），也就是**只要有一页读不到就放弃整次运行**。3.2.15 的真机日志正是这个形状：
+
+  ```
+  [i] pe_v2: offset 0:      Found wired page 0x322528000
+  [i] pe_v2: offset 0x10000: Found wired page 0x122c48000
+  ... 共 6 次 ...
+  [-] OOB read race failed 5 times, aborting      ← 单页失败
+  [-] exploit aborted with failure code 90         ← 整次作废
+  [+] pe_v2: released 131066 leftover wired pages
+  ```
+
+  131072 个页里只看了 6 个就整轮丢弃。重启后之所以"能成功"，是因为重启让时序窗口重新洗牌（成功那次 `highestSuccessIdx: 2121`，说明窗口漂得很远），**并不是重启修好了代码**。
+
+  同一处还有第二个问题：找到 wired 页但接管失败时，`seekingOffset = 0` 把扫描重置回起点，于是反复重读同一批页，把剩余预算烧在已经失败过的页上。
+
+  #### 改动
+
+  - `physical_oob_read_mo_with_retry()` 不再 `FAILURE()`/`longjmp`，改为返回错误码，由调用方决定继续还是放弃。
+  - `find_and_corrupt_socket()` 在读取失败时提前返回：此时 `readBuffer` 仍是上一次的旧内容，继续 `memmem` 会匹配到已经不在该偏移的 PCB。
+  - 主扫描循环在接管失败时改为 `seekingOffset += PAGE_SIZE` 继续向前，不再重置为 0 反复重扫。
+  - 写入路径的 `FAILURE` 保留：写入已经发出、无法确认落地的情形必须中止，否则会扩大内核污染面（3.2.14 的教训）。
+
+### Notes
+
+- 3.2.13 的失败清理（`pe_v2_cleanup()`）、3.2.14 的写入校验、3.2.15 的 `surface_munlock` 全部保持不变。
+- `KRW_OUTER_RETRY_LIMIT` 维持 `5`，本轮不改重试次数，只改"失败后怎么走"。
+
+### Verification
+
+- `bash Tests/run_policy_tests.sh`：策略检查通过（`Info.plist` / `project.pbxproj` / `update.json` 三处版本号一致）。
+- Release `xcodebuild` 构建通过；`3106-3.2.16-unsigned.ipa` 的 sentinel 校验通过。
+
 ## [3.2.15 (43)] - 2026-12-21
 
 ### Fixed
