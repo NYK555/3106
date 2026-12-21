@@ -39,6 +39,77 @@ enum ExploitRetryPolicy {
     }
 }
 
+/// Decides whether the kernel chain may start by itself at launch.
+///
+/// 3.2.17 rebooted in a loop on an iPhone17,1 running iOS 18.5.0: the chain
+/// panicked the kernel, the phone came back with the app still frontmost, the
+/// launch auto-run fired again, and the device never settled. Nothing in the
+/// app could notice, because a panic is not a return value — the process just
+/// disappears.
+///
+/// The fix is a counter that only a *returned* chain can clear:
+///
+/// - before every automatic attempt the counter goes up and is persisted;
+/// - the chain returning at all — success or a reported failure — proves the
+///   app survived, so the counter resets;
+/// - a panic never returns, so its attempt stays counted across the reboot.
+///
+/// A streak of such attempts is exactly the shape of a reboot loop, and after
+/// `maxUnattributedAttempts` of them auto-run stops. A tap on the Unlock banner
+/// always works, so a device that merely needed one more try is never locked
+/// out. Deliberately no "fresh boot" allowance: resetting on reboot is what
+/// would keep the loop alive.
+struct AutoRunBudget: Equatable {
+    static let maxUnattributedAttempts = 3
+
+    var unattributedAttempts: Int
+
+    var allowsAutoRun: Bool { unattributedAttempts < Self.maxUnattributedAttempts }
+
+    /// Called right before the chain starts on its own.
+    mutating func recordAttempt() {
+        unattributedAttempts += 1
+    }
+
+    /// Called when the chain returned, whatever the verdict.
+    mutating func recordOutcome() {
+        unattributedAttempts = 0
+    }
+}
+
+/// UserDefaults-backed home for `AutoRunBudget`.
+enum AutoRunStore {
+    static let streakKey = "kexploit.autoRun.unattributedAttempts"
+
+    static func load(defaults: UserDefaults = .standard) -> AutoRunBudget {
+        AutoRunBudget(
+            unattributedAttempts: defaults.integer(forKey: streakKey)
+        )
+    }
+
+    static func save(_ budget: AutoRunBudget, defaults: UserDefaults = .standard) {
+        defaults.set(budget.unattributedAttempts, forKey: streakKey)
+    }
+
+    /// Returns true when the chain may start by itself, counting the attempt.
+    static func consumeAttempt(defaults: UserDefaults = .standard) -> Bool {
+        var budget = load(defaults: defaults)
+        guard budget.allowsAutoRun else {
+            save(budget, defaults: defaults)
+            return false
+        }
+        budget.recordAttempt()
+        save(budget, defaults: defaults)
+        return true
+    }
+
+    static func clearStreak(defaults: UserDefaults = .standard) {
+        var budget = load(defaults: defaults)
+        budget.recordOutcome()
+        save(budget, defaults: defaults)
+    }
+}
+
 enum ExploitSupportPolicy {
     static let verifiedIOS17Range = "17.0–17.7.x"
     static let verifiedIOS18Range = "18.0–18.7.1"

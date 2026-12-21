@@ -94,6 +94,48 @@ expectFalse(ExploitRetryPolicy.canStart(isRunning: true, isSuccess: false),
 expectFalse(ExploitRetryPolicy.canStart(isRunning: false, isSuccess: true),
             "a succeeded chain is not re-run")
 
+// AutoRunBudget — the 3.2.17 reboot loop on iPhone17,1 / iOS 18.5.0. A panic
+// leaves no return value behind, so the only trace is an attempt that no
+// outcome cleared. The streak must stop auto-run, survive a reboot unchanged
+// (a reboot is evidence, not a fresh allowance), and reset as soon as the chain
+// reports back.
+var autoRun = AutoRunBudget(unattributedAttempts: 0)
+expect(autoRun.allowsAutoRun, "a fresh install auto-runs")
+for _ in 0..<AutoRunBudget.maxUnattributedAttempts {
+    expect(autoRun.allowsAutoRun, "attempt within budget is allowed")
+    autoRun.recordAttempt()
+}
+expectFalse(autoRun.allowsAutoRun, "a full unattributed streak blocks auto-run")
+
+// The panic loop shape: the device restarts and the same streak is still there.
+// Resetting on a new boot would keep the loop alive forever, so nothing in the
+// budget may depend on the boot id.
+var loop = AutoRunBudget(unattributedAttempts: AutoRunBudget.maxUnattributedAttempts)
+expectFalse(loop.allowsAutoRun, "the streak survives a reboot unchanged")
+expect(Mirror(reflecting: loop).children.count == 1,
+       "the budget has no boot-dependent state left to reset the streak")
+
+// A returned chain — success or a reported failure — proves the app survived.
+var survived = AutoRunBudget(unattributedAttempts: 2)
+survived.recordOutcome()
+expect(survived.unattributedAttempts == 0, "a returned chain clears the streak")
+
+// AutoRunStore must persist through the defaults suite it is given.
+let autoRunSuite = UserDefaults(suiteName: "kexploit.auturun.tests")!
+autoRunSuite.removePersistentDomain(forName: "kexploit.auturun.tests")
+for _ in 0..<AutoRunBudget.maxUnattributedAttempts {
+    expect(AutoRunStore.consumeAttempt(defaults: autoRunSuite), "auto-run allowed within budget")
+}
+expectFalse(AutoRunStore.consumeAttempt(defaults: autoRunSuite),
+            "auto-run refused after the streak")
+expect(AutoRunStore.load(defaults: autoRunSuite).unattributedAttempts
+        == AutoRunBudget.maxUnattributedAttempts,
+        "the streak is persisted, not just held in memory")
+AutoRunStore.clearStreak(defaults: autoRunSuite)
+expect(AutoRunStore.consumeAttempt(defaults: autoRunSuite),
+       "a reported outcome reopens auto-run")
+autoRunSuite.removePersistentDomain(forName: "kexploit.auturun.tests")
+
 // iOS 17 kernel range
 expect(ExploitSupportPolicy.supportsKernelExploit(major: 17, minor: 0, patch: 0), "17.0 kernel")
 expect(ExploitSupportPolicy.supportsKernelExploit(major: 17, minor: 7, patch: 9), "17.7.x kernel")

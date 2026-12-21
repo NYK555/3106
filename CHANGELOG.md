@@ -4,6 +4,39 @@ All notable user-facing changes are documented in this file.
 
 ## [Unreleased]
 
+## [3.2.18 (46)] - 2026-12-21
+
+### Fixed
+
+- **重启循环（重启后仍显示解锁中，然后再次重启）**：3.2.17 修好了"重试后重启"，但没有处理重启之后发生什么。
+  #### 根因
+
+  设备在内核链中途 panic 重启后，系统把 App 恢复到前台，App 的状态是"内核链运行中"，于是启动流程再次自动启动内核链——而这次启动同样会 panic。循环由此形成：**重启 → 解锁中 → 再重启**。
+
+  panic 不会以返回值形式返回，进程直接消失，所以 App 无法通过捕获错误来发现这件事。唯一留下的痕迹是"启动了一次，却从未收到结果"。
+  #### 改动
+
+  - 新增 `AutoRunBudget`（`helpers/SupportPolicy.swift`）：一个只由**正常返回**清零的持久计数。
+    - 每次自动启动前计数 +1 并写入 `UserDefaults`；
+    - 内核链正常返回（成功或已上报的失败）证明进程存活，计数清零；
+    - panic 不返回，该次尝试跨重启保留计数。
+  - 连续 3 次未归因尝试后停止自动启动，日志记录 `app: skipped automatic kernel exploit after repeated unattributed attempts`。
+  - **不因重启而重置计数**：重启本身就是失败证据，把它当作"新机会"正是循环得以持续的原因。
+  - 点击 Unlock 横幅手动重试始终可用，手动路径成功后同样清零。
+  - `pe_v2` 的"等待 zone 回收"由无限改为最多 `KRW_ZONE_TRIM_WAIT_LIMIT`（6）次，超过后以 `FAIL_ZONE_TRIM_EXHAUSTED` 失败返回，不再无限 `sleep(20)`。
+  - 失败路径在 `pe_v2_cleanup()` 之后重置 `gPoisonedPorts`，避免同一进程内的重试把旧条目当成"已处理"。
+
+### Notes
+
+- 3.2.13 的失败清理、3.2.14 的写入校验、3.2.15 的 `surface_munlock`、3.2.16 的跳过继续扫描、3.2.17 的毒化端口全部保持不变。
+- 本版不改变内核链本身的成功率，只保证失败时设备能停下来、不再循环重启。
+
+### Verification
+
+- `Tests/main.swift` 新增 `AutoRunBudget` / `AutoRunStore` 断言：预算内允许、满额阻断、重启后计数保持不变、正常返回清零、通过 `UserDefaults` 套件持久化。
+- 三处版本号一致（`project.pbxproj` / `Info.plist` / `update.json`）。
+- Release `xcodebuild` 构建与 sentinel 校验由工作流完成。
+
 ## [3.2.17 (45)] - 2026-12-21
 
 ### Fixed

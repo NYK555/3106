@@ -264,6 +264,14 @@ class AppState: ObservableObject {
               !exploitStatus.isSuccess,
               !exploitStatus.isFailed else { return }
         autoRunAttempted = true
+        // A device that reboots during the chain never reports back, so the
+        // only trace of a panic loop is an attempt count that no outcome ever
+        // cleared. Stop auto-starting once that streak looks like a reboot
+        // cycle; the Unlock banner still runs the chain on a tap.
+        guard AutoRunStore.consumeAttempt() else {
+            log("app: skipped automatic kernel exploit after repeated unattributed attempts — tap Unlock to try again")
+            return
+        }
         log("app: starting kernel exploit automatically")
         runKernelExploitIfNeeded()
     }
@@ -317,6 +325,9 @@ class AppState: ObservableObject {
             let method = KernelExploit.runReportingVerdict()
             DispatchQueue.main.async {
                 self.kernelExploitRunning = false
+                // Reaching this point at all means the process survived the
+                // chain, so whatever happened was not a panic loop.
+                AutoRunStore.clearStreak()
                 if let method = method {
                     self.exploitStatus = .success(method: method)
                     log("app: \(method) access active")

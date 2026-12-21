@@ -1,8 +1,8 @@
 {
-  "version": "3.2.17",
-  "build": 45,
-  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.17",
-  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.17/3106-3.2.17-unsigned.ipa",
-  "notes": "修复重试后设备自动重启：腐蚀内核 PCB 成功后若 getsockopt 校验失败，旧代码仍会走 sockets_release 关闭这个已被改坏 icmp6filter 指针的 socket，内核在关闭时解引用该指针导致 panic。现腐蚀一旦落地即把该端口登记为毒化端口，任何路径都不再关闭它，只允许泄漏，重试不会再触发重启。",
+  "version": "3.2.18",
+  "build": 46,
+  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.18",
+  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.18/3106-3.2.18-unsigned.ipa",
+  "notes": "修复 3.2.17 的重启循环：设备在内核链中途重启后，App 回到前台会再次自动启动内核链，形成「重启 → 解锁中 → 再重启」。现在自动启动改为持久失败连击计数，只有内核链正常返回（成功或已上报的失败）才清零；panic 不会返回，因此重启本身被计为一次未归因尝试，连续 3 次后停止自动启动，Unlock 横幅点击仍可手动重试。同时 socket 达上限后的「等待 zone 回收」限制为最多 6 次，不再无限等待。",
   "published": "2026-12-21"
 }
