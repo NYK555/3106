@@ -4,6 +4,27 @@ All notable user-facing changes are documented in this file.
 
 ## [Unreleased]
 
+## [3.2.13 (41)] - 2026-12-21
+
+### Fixed
+
+- **内核链失败后重试必然失败（A18 / A18 Pro）**：`pe_v2` 在竞态失败时经 `FAILURE()` → `longjmp` 回到 `kexploit_opa334()`，跳过了函数尾部的收尾清理，导致
+  - 131072 个已 `mlock` 的 wired 页（2GB）连同其 `IOSurface` 引用留在进程内；
+  - 每轮分配的搜索映射、`memory_object` 端口与 socket 喷涌未释放。
+
+  进程内再次点击重试时，2GB 无法重新分配，`IOSurfaceCreate(PurpleGfxMem)` 直接返回 `NULL`，表现为 `Failed to create surface!!!` 并以 `-1` 退出——与首次失败的 `-90`（`FAIL_OOB_RETRY_EXHAUSTED`）是两回事。
+
+- **失败路径补齐回收**：把 `pe_v2` 的 wired 页数组、搜索映射、`memory_object`、读写缓冲提升为文件作用域全局，新增 `pe_v2_cleanup()`，在
+  - `setjmp` 失败分支（`FAILURE()` 触发），
+  - 竞态线程上报失败分支（`race thread reported failure`），
+
+  两处统一释放：逐页 `surface_munlock()` 释放 `IOSurface` 并 `mach_vm_deallocate()` 释放映射，再回收 `memory_object` 与搜索映射、`free()` 缓冲区。正常成功路径改为复用同一清理函数，`[+] pe_v2: Done, cleaned up N remaining wired pages` 的计数含义不变。
+
+### Verification
+
+- `bash Tests/run_policy_tests.sh`：策略检查通过（`Info.plist` / `project.pbxproj` / `update.json` 三处版本号一致，四语键集对齐，iOS 27 静态护栏通过）。
+- Release `xcodebuild` 构建通过；`3106-3.2.13-unsigned.ipa` 的 sentinel 校验通过（产物与源码树一致）。
+
 ## [3.2.12 (40)] - 2026-11-27
 
 ### Added
