@@ -1,8 +1,8 @@
 {
-  "version": "3.2.12",
-  "build": 40,
-  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.12",
-  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.12/3106-3.2.12-unsigned.ipa",
-  "notes": "开屏广告缓存精准锁死页按参考项目重做：概览卡、应用分组、行内定位/预览/加白/锁死、批量菜单与边界说明；新增防重建锁、白名单、自定义路径与清理器锁目录保护；iPhone 15+/现代 iPad 电池预设保护；Wi-Fi 用户名兼容；自签名环境文件选择改用 UIKit 选择器；项目地址展示 GitHub，更新下载仍走 Gitee。",
-  "published": "2026-11-27"
+  "version": "3.2.13",
+  "build": 41,
+  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.13",
+  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.13/3106-3.2.13-unsigned.ipa",
+  "notes": "修复内核链失败后重试必然失败：pe_v2 竞态失败时 longjmp 跳过收尾清理，2GB wired 内存与 IOSurface 留在进程内，App 内重试会立刻以 -1 失败。现在失败分支会释放全部 wired 页、IOSurface、搜索映射与 socket，A18/A18 Pro 设备失败后可直接重试，无需杀进程。",
+  "published": "2026-12-21"
 }
