@@ -1,8 +1,8 @@
 {
-  "version": "3.2.14",
-  "build": 42,
-  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.14",
-  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.14/3106-3.2.14-unsigned.ipa",
-  "notes": "修复重试后内核 panic 导致自动重启并卡在转圈的问题：物理写入原语此前不校验竞态是否成功，每次调用盲写 20 份 4KB 载荷，未赢得竞态时会把数据写到错误物理页、破坏 inpcb 等内核结构。现改为单次写入，由调用方回读目标字段确认落地后再决定是否重试；读回失败立即终止，不再继续写入。重试上限维持 5 以降低污染面。",
+  "version": "3.2.15",
+  "build": 43,
+  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.15",
+  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.15/3106-3.2.15-unsigned.ipa",
+  "notes": "修复 pe_v2 从未能接管目标物理页的根本原因：找到 wired 页后只调用了 mach_vm_deallocate，没有先 surface_munlock，该物理页仍被 IOSurface 钉住、不会回到内核空闲链表，因此 socket 喷雾永远落不到这一页上（日志中从不出现 pcbStartOffset）。现在释放前先解绑 IOSurface，物理页可被重新分配。同时把 OOB 读取预算从实际 100 次恢复到注释所述的 600 次，并为竞态等待加上防挂死保护。",
   "published": "2026-12-21"
 }

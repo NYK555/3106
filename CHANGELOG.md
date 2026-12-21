@@ -4,6 +4,49 @@ All notable user-facing changes are documented in this file.
 
 ## [Unreleased]
 
+## [3.2.15 (43)] - 2026-12-21
+
+### Fixed
+
+- **A18 / A18 Pro 内核链在 `pe_v2` 阶段几乎从不成功**：找到 wired 页并释放后，socket 喷雾始终无法占用该物理页。
+
+  #### 根因
+
+  `pe_v2` 的整条策略是「找到标记的 wired 页 → 释放物理页 → 喷雾 socket 占用它」。但释放时只调用了 `mach_vm_deallocate()`，**漏掉了 `surface_munlock()`**：
+
+  ```c
+  [wiredAddrs removeObjectAtIndex:idx];
+
+  *(uint64_t *)wiredPage = 0;
+  *(uint64_t *)(wiredPage + 0x8) = 0;
+  kr = mach_vm_deallocate(mach_task_self(), wiredPage, wiredEntrySize);
+  ```
+
+  而 `surface_mlock()` 为每个 wired 页创建并持有 IOSurface（`gMlockDict[@(address)] = ...`），IOSurface 会把物理页钉住。`mach_vm_deallocate` 只拆除自己的虚拟映射，物理页仍在 IOSurface 手中，**不会回到内核空闲链表**。于是：
+
+  1. 喷雾的 socket 只能分配到别的物理页
+  2. `find_and_corrupt_socket()` 里 `memmem` 找 `executableName` 找不到 PCB
+  3. 日志里从不出现 `[+] pcbStartOffset:`，只有反复的 `Found wired page`
+  4. 地址已从 `gWiredAddrs` 移除，清理函数也再也够不到它，IOSurface 就此泄漏
+
+  这与真机日志完全吻合：`released 131069`，131072 − 131069 = 3，正是那 3 个被移出追踪数组的页。
+
+  #### 改动
+
+  - 在 `mach_vm_deallocate()` 之前调用 `surface_munlock(wiredPage, wiredEntrySize)`，让物理页真正回到空闲链表，socket 喷雾才能落到这一页上（与失败清理路径 `pe_v2_release_wired_pages()` 的做法一致）。
+  - OOB 读取预算：`highestSuccessIdx + 100` 改为 `highestSuccessIdx + OOB_READ_BUDGET_FLOOR`（600）。原代码在 `highestSuccessIdx` 初始为 0 时实际只尝试 100 次，且被 `tryIdx == 500` 硬截断，与注释声称的「约 600 次」不符。读取不写内核，扩大预算只增加耗时。
+  - 竞态等待防挂死：`while (raceSync == 1);` 在竞态线程因 `mach_vm_map` 失败退出后会永久卡住（`g_failureCode = 1` 后无人清零 `raceSync`）。现在等待会检查 `g_failureCode` 并有自旋上限，退出时打印 `race partner stopped responding` 并走正常失败路径。
+
+### Notes
+
+- 3.2.13 的失败清理（`pe_v2_cleanup()`）、3.2.14 的写入校验（单次写入 + 回读确认）全部保持不变。
+- `KRW_OUTER_RETRY_LIMIT` 维持 `5`，本轮不再调整。
+
+### Verification
+
+- `bash Tests/run_policy_tests.sh`：策略检查通过（`Info.plist` / `project.pbxproj` / `update.json` 三处版本号一致）。
+- Release `xcodebuild` 构建通过；`3106-3.2.15-unsigned.ipa` 的 sentinel 校验通过。
+
 ## [3.2.14 (42)] - 2026-12-21
 
 ### Fixed
