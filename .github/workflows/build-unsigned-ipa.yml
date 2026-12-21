@@ -4,8 +4,20 @@ on:
   workflow_dispatch:
   push:
     branches: [3106, main]
+    # 只编译源码变化。文档、更新清单、工作流自身的改动不需要重新出包，
+    # 否则纯 CI 提交也会触发一次构建并重新发布同版本号。
+    paths:
+      - "ThreeOneOSSix/**"
+      - "ThreeOneOSSix.xcodeproj/**"
+      - "Tests/**"
+      - "scripts/**"
   pull_request:
     branches: [3106, main]
+    paths:
+      - "ThreeOneOSSix/**"
+      - "ThreeOneOSSix.xcodeproj/**"
+      - "Tests/**"
+      - "scripts/**"
 
 permissions:
   contents: write
