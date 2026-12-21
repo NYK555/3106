@@ -159,19 +159,44 @@ jobs:
           git tag -a "$TAG" -m "3106 $TAG (build $BUILD)"
           git push origin "refs/tags/$TAG"
 
+      - name: Compose release body
+        if: steps.head.outputs.skip != 'true' && steps.guard.outputs.skip != 'true'
+        run: |
+          set -euo pipefail
+          NOTES="docs/releases/${VERSION}.md"
+          # 发布说明以 docs/releases/<version>.md 为准；缺失时回退到 CHANGELOG 条目。
+          if [[ -f "$NOTES" ]]; then
+            {
+              echo "<!-- release-body: docs/releases/${VERSION}.md -->"
+              cat "$NOTES"
+              echo ""
+              echo "---"
+              echo ""
+              echo "构建运行: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${RUN_ID}"
+            } > release-body.md
+            echo "Using $NOTES ($(wc -c < "$NOTES") bytes)"
+          else
+            {
+              echo "**3106 ${VERSION} (build ${BUILD})**"
+              echo ""
+              echo "未签名 IPA，由本仓库 fork 源码编译（上游工作流构建产物）。"
+              echo "安装前需自行签名。校验和见 \`SHA256SUMS.txt\`。"
+              echo ""
+              echo "完整说明见 [CHANGELOG.md](${{ github.server_url }}/${{ github.repository }}/blob/3106/CHANGELOG.md)。"
+              echo ""
+              echo "构建运行: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${RUN_ID}"
+            } > release-body.md
+            echo "::warning::$NOTES not found; using generic body."
+          fi
+          head -5 release-body.md
+
       - name: Publish GitHub Release
         if: steps.head.outputs.skip != 'true' && steps.guard.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}
           name: 3106 v${{ env.VERSION }}
-          body: |
-            **3106 ${{ env.VERSION }} (build ${{ env.BUILD }})**
-
-            未签名 IPA，由本仓库 fork 源码编译（上游工作流构建产物）。
-            安装前需自行签名。校验和见 `SHA256SUMS.txt`。
-
-            构建运行: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ env.RUN_ID }}
+          body_path: release-body.md
           files: |
             release-assets/3106-${{ env.VERSION }}-unsigned.ipa
             release-assets/SHA256SUMS.txt
