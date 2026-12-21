@@ -1,8 +1,8 @@
 {
-  "version": "3.2.13",
-  "build": 41,
-  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.13",
-  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.13/3106-3.2.13-unsigned.ipa",
-  "notes": "修复内核链失败后重试必然失败：pe_v2 竞态失败时 longjmp 跳过收尾清理，2GB wired 内存与 IOSurface 留在进程内，App 内重试会立刻以 -1 失败。现在失败分支会释放全部 wired 页、IOSurface、搜索映射与 socket，A18/A18 Pro 设备失败后可直接重试，无需杀进程。",
+  "version": "3.2.14",
+  "build": 42,
+  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.14",
+  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.14/3106-3.2.14-unsigned.ipa",
+  "notes": "修复重试后内核 panic 导致自动重启并卡在转圈的问题：物理写入原语此前不校验竞态是否成功，每次调用盲写 20 份 4KB 载荷，未赢得竞态时会把数据写到错误物理页、破坏 inpcb 等内核结构。现改为单次写入，由调用方回读目标字段确认落地后再决定是否重试；读回失败立即终止，不再继续写入。重试上限维持 5 以降低污染面。",
   "published": "2026-12-21"
 }

@@ -18,9 +18,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 当前版本 | **3.2.13**（正式版，build 41） |
-| 当前发布 | **v3.2.13**（build 41，2026-12-21：修复 A18 / A18 Pro 内核链失败后重试必然失败——`pe_v2` 竞态失败经 `longjmp` 跳过收尾清理，131072 个 wired 页（2GB）连同 IOSurface、搜索映射与 socket 残留在进程内，导致再次重试时 `IOSurfaceCreate` 返回 `NULL` 并以 `-1`（`Failed to create surface`）退出；现两处失败出口统一调用 `pe_v2_cleanup()` 释放全部残留资源，失败后可直接在 App 内重试，无需杀进程。SHA256 以 `dist/SHA256SUMS.txt` 为准） |
-| 上一版本 | **v3.2.12**（build 40，2026-11-27：开屏广告缓存锁死页按参考项目重做、26 应用 / 65 路径 + SDK 扫描、防重建锁、白名单、自定义路径；自签名文件选择改用 UIKit 选择器；缓存清理器跳过锁目录；iPhone 15+/现代 iPad 电池预设保护；SHA256 以 `dist/SHA256SUMS.txt` 为准） |
+| 当前版本 | **3.2.14**（正式版，build 42） |
+| 当前发布 | **v3.2.14**（build 42，2026-12-21：修复重试后内核 panic 导致自动重启并卡在转圈——物理写入原语 `physical_oob_write_mo()` 此前不校验竞态是否成功，每次调用盲写 20 份 4KB 载荷，未赢得竞态时会把数据写到错误物理页、破坏 `inpcb` 等内核结构；现改为单次写入，由调用方回读 `icmp6filt` 字段确认落地后才决定是否重试，回读失败立即以 `-91` 中止；外层重试上限维持 5，避免失败路径反复进入写阶段。3.2.13 的失败清理保持不变，失败后仍可直接重试。SHA256 以 `dist/SHA256SUMS.txt` 为准） |
+| 上一版本 | **v3.2.13**（build 41，2026-12-21：修复 A18 / A18 Pro 内核链失败后重试必然失败——`pe_v2` 竞态失败经 `longjmp` 跳过收尾清理，131072 个 wired 页（2GB）连同 IOSurface、搜索映射与 socket 残留在进程内，导致再次重试时 `IOSurfaceCreate` 返回 `NULL` 并以 `-1` 退出；现两处失败出口统一调用 `pe_v2_cleanup()` 释放全部残留资源。SHA256 以 `dist/SHA256SUMS.txt` 为准） |
 | 支持系统 | iOS 17.0–18.7.1 · 26.0–26.6.1 · 26.7–26.7.2 · 27.0–27.2 · 27.3 beta 1（按 build 号校验，`24C5037i`） |
 | 访问后端 | kernel / `bad_query` / `worse_query`（按系统版本自动选择） |
 | 界面语言 | 简体中文 · English · Tiếng Việt · 한국어 |
@@ -62,6 +62,7 @@
 
 | 版本 | 主要内容 |
 | --- | --- |
+| **3.2.14** | 修复重试后内核 panic 导致自动重启并卡在转圈——物理写入原语 `physical_oob_write_mo()` 此前不校验竞态是否成功，每次调用盲写 20 份 4KB 载荷，未赢得竞态时会把数据写到错误物理页、破坏 `inpcb` 等内核结构；现改为单次写入，由调用方回读 `icmp6filt` 字段确认落地后才决定是否重试，回读失败立即以 `-91` 中止；外层重试上限维持 5，避免失败路径反复进入写阶段 |
 | **3.2.13** | 修复 A18 / A18 Pro 内核链失败后重试必然失败：`pe_v2` 竞态失败时 `FAILURE()` → `longjmp` 跳过了函数尾部清理，131072 个已 `mlock` 的 wired 页（2GB）及其 IOSurface、每轮的搜索映射 / `memory_object` / socket 全部残留在进程内；再次重试时 2GB 无法重新分配，`IOSurfaceCreate(PurpleGfxMem)` 返回 `NULL`，表现为 `Failed to create surface!!!` 并以 `-1` 退出（与首次的 `-90` 是两回事）。新增 `pe_v2_cleanup()` 并在 `setjmp` 失败分支与竞态线程失败分支调用，统一释放 wired 页（含 `surface_munlock` 释放 IOSurface）、搜索映射、`memory_object` 与读写缓冲；成功路径复用同一清理函数。失败后可直接在 App 内重试，无需杀进程 |
 | **3.2.12** | 广告锁页面按参考项目重做（概览卡、应用分组、行内操作、批量菜单）；26 应用 / 65 路径 + SDK 扫描、防重建锁、白名单、自定义路径、批量恢复；自签名文件选择改用 UIKit 选择器；缓存清理器跳过锁目录；iPhone 15+/现代 iPad 电池预设保护；Wi-Fi 用户名留空/大小写兼容；项目地址展示 GitHub，更新下载仍走 Gitee |
 | **3.2.11** | 更新检查整体迁到 Gitee（静态 `update.json` + Releases API，兼容无 `html_url` 的响应）；设置页仓库入口与四语文案改为 Gitee；新增 IOSurface UAF 可用性只读探测 |
@@ -168,7 +169,7 @@
 | --- | --- |
 | 无签名构建 | `xcodebuild -project ThreeOneOSSix.xcodeproj -scheme 3106 -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build` |
 | 策略测试 | `bash Tests/run_policy_tests.sh` |
-| 产物目录 | `dist/`，当前文件名 `3106-3.2.13-unsigned.ipa`，校验值以 `dist/SHA256SUMS.txt` 为准 |
+| 产物目录 | `dist/`，当前文件名 `3106-3.2.14-unsigned.ipa`，校验值以 `dist/SHA256SUMS.txt` 为准 |
 
 ## 下载与更新检查
 
@@ -176,7 +177,7 @@
 
 - 正式发布：<https://gitee.com/tangzhanyuan/3106/releases>
 - 更新清单：<https://gitee.com/tangzhanyuan/3106/raw/3106/update.json>
-- 当前版本：`3106-3.2.13-unsigned.ipa` / build 41，SHA256 以 `dist/SHA256SUMS.txt` 为准
+- 当前版本：`3106-3.2.14-unsigned.ipa` / build 42，SHA256 以 `dist/SHA256SUMS.txt` 为准
 - GitHub Releases 仅作项目主页与 IPA 备份镜像，不参与应用内更新检查。
 
 发布资产为未签名 IPA，需要按上面的签名方式自行签名后安装。

@@ -18,9 +18,9 @@
 
 | Item | Value |
 | --- | --- |
-| Version | **3.2.13** (stable, build 41) |
-| Current release | **v3.2.13** (build 41, 2026-12-21: fixes the retry that always failed after a kernel-chain failure on A18 / A18 Pro. When `pe_v2` lost the race, `FAILURE()` longjmped past the tail cleanup of the function, leaving 131072 mlocked wired pages (2GB) plus their IOSurfaces, per-round search mappings and sockets alive in the process. The next in-app retry could not reallocate that 2GB and `IOSurfaceCreate` returned `NULL`, aborting with `-1` (`Failed to create surface`) instead of the original `-90`. `pe_v2_cleanup()` is now called from both failure exits and releases every wired page (`surface_munlock` included), search mapping, `memory_object` and buffer; the success path reuses the same cleanup. Retrying in-app now works without killing the process. SHA256 per `dist/SHA256SUMS.txt`) |
-| Previous release | **v3.2.12** (build 40, 2026-11-27: splash ad cache page rebuilt to match the reference layout; 26 apps / 65 paths + shallow SDK scan, anti-recreate lock, whitelist, custom paths, batch restore; UIKit file picker for self-signed builds; cleaner skips locked directories; iPhone 15+/modern iPad battery-preset guard; SHA256 per `dist/SHA256SUMS.txt`) |
+| Version | **3.2.14** (stable, build 42) |
+| Current release | **v3.2.14** (build 42, 2026-12-21: fixes the kernel panic that rebooted the device and left it stuck on the spinner after retrying. `physical_oob_write_mo()` never checked whether the race was won: it blind-wrote 20 4KB payloads per call, so a cycle that lost the race still pushed data at the wrong physical page and corrupted kernel objects such as `inpcb`. It now writes once and the caller verifies the `icmp6filt` field by reading it back before retrying; a failed verify-read aborts with `-91` instead of writing again. The outer retry limit stays at 5 so failing runs cannot loop back into the write path. The 3.2.13 failure cleanup is unchanged, so retrying in-app still works. SHA256 per `dist/SHA256SUMS.txt`) |
+| Previous release | **v3.2.13** (build 41, 2026-12-21: fixes the retry that always failed after a kernel-chain failure on A18 / A18 Pro. `FAILURE()` longjmped past pe_v2's tail cleanup, leaving 131072 mlocked wired pages (2GB) and their IOSurfaces alive, so the next retry could not reallocate and aborted with `-1`. `pe_v2_cleanup()` now runs from both failure exits. SHA256 per `dist/SHA256SUMS.txt`) |
 | Supported systems | iOS 17.0–18.7.1 · 26.0–26.6.1 · 26.7–26.7.2 · 27.0–27.2 · 27.3 beta 1 (build-gated, `24C5037i`) |
 | Access backend | kernel / `bad_query` / `worse_query` (selected automatically by OS version) |
 | UI languages | Simplified Chinese · English · Vietnamese · Korean |
@@ -54,6 +54,7 @@
 
 | Version | Main changes |
 | --- | --- |
+| **3.2.14** | Fixes the kernel panic that rebooted the device and left it stuck on the spinner after retrying. `physical_oob_write_mo()` never checked whether the race was won: it blind-wrote 20 4KB payloads per call, so a cycle that lost the race still pushed data at the wrong physical page and corrupted kernel objects such as `inpcb`. It now writes once and the caller verifies the `icmp6filt` field by reading it back before retrying; a failed verify-read aborts with `-91` instead of writing again. The outer retry limit stays at 5 so failing runs cannot loop back into the write path |
 | **3.2.13** | Fixes the always-failing retry after a kernel-chain failure on A18 / A18 Pro. `pe_v2` aborts via `FAILURE()` → `longjmp`, which skipped the tail cleanup, so 131072 mlocked wired pages (2GB) and their IOSurfaces, plus every round's search mapping / `memory_object` / sockets, stayed alive in the process. Retrying then could not reallocate 2GB and `IOSurfaceCreate(PurpleGfxMem)` returned `NULL`, aborting with `-1` (`Failed to create surface`) — a different failure from the original `-90`. New `pe_v2_cleanup()` runs from both the `setjmp` failure path and the race-thread failure path, releasing wired pages (`surface_munlock` for the IOSurfaces), the search mapping, `memory_object` and buffers; the success path reuses it. In-app retry now works without killing the process |
 | **3.2.12** | Ad-lock page rebuilt to match the reference layout; 26 apps / 65 paths + SDK scan, anti-recreate lock, whitelist, custom paths, batch restore; UIKit document picker for self-signed builds; cleaner skips locked directories; iPhone 15+/modern iPad battery-preset guard; Wi-Fi username compatibility; project address shows GitHub while updates/downloads stay on Gitee |
 | **3.2.11** | Update check fully moved to Gitee (static `update.json` + Releases API, tolerating responses without `html_url`), Settings repository link and all four localizations switched to Gitee, read-only IOSurface UAF availability probe |
@@ -114,7 +115,7 @@ The IPA is unsigned and must be signed with your own tool (LCSign / Sideloadly /
 
 **iOS 26.7+ / 27.x must keep the App Group entitlement** (Sideloadly drops it; use Impactor or Xcode).
 
-Current build: `3106-3.2.13-unsigned.ipa` / build 41. On iOS 17/18, tap the Unlock banner at the top of the main screen once per launch; on A18 / A18 Pro devices (iPhone 16 and later) a failed chain can be retried in-app since 3.2.13 releases the 2GB wired allocation, so killing the process is no longer required. Overwrite installs no longer replay onboarding.
+Current build: `3106-3.2.14-unsigned.ipa` / build 42. On iOS 17/18, tap the Unlock banner at the top of the main screen once per launch; on A18 / A18 Pro devices (iPhone 16 and later) a failed chain can be retried in-app since 3.2.13 releases the 2GB wired allocation, so killing the process is no longer required. Overwrite installs no longer replay onboarding.
 
 ## Download & update check
 
@@ -122,7 +123,7 @@ The in-app update check uses **Gitee** (the old GitHub account is suspended; Git
 
 - Releases: <https://gitee.com/tangzhanyuan/3106/releases>
 - Update manifest: <https://gitee.com/tangzhanyuan/3106/raw/3106/update.json>
-- Current build: `3106-3.2.13-unsigned.ipa` / build 41, SHA256 `241024de8820fe9ade3d8c95fdb337c40d89d7318bc616beba74ce60237c17e8`
+- Current build: `3106-3.2.14-unsigned.ipa` / build 42, SHA256 `241024de8820fe9ade3d8c95fdb337c40d89d7318bc616beba74ce60237c17e8`
 - GitHub Releases is an IPA mirror only and is not used by the in-app updater.
 
 ## License

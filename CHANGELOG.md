@@ -4,6 +4,33 @@ All notable user-facing changes are documented in this file.
 
 ## [Unreleased]
 
+## [3.2.14 (42)] - 2026-12-21
+
+### Fixed
+
+- **重试后内核 panic、自动重启并卡在转圈**：`physical_oob_write_mo()` 此前不校验竞态是否成功，每次调用固定执行 20 轮 `preadv` + `mach_vm_map`，把 4KB 载荷无条件写向映射指向的物理页。
+
+  读取原语 `physical_oob_read_mo()` 每轮都用 `randomMarker` canary 校验，确认窗口真的被抢到；写入路径完全没有对应判断。因此在未赢得竞态的轮次里，`writeBuffer` 会被写到错误的物理地址，破坏 `inpcb` 等内核结构——这就是「重试几次后自动重启、随后卡在小菊花」的直接原因。
+
+  外层重试每次失败都可能再次进入写阶段，失败次数越多，污染内核的概率越高。
+
+### Changed
+
+- `physical_oob_write_mo()` 改为**单次写入**：`pwrite` 后只执行一轮 `preadv` + `mach_vm_map`，不再盲写 20 份。
+- `find_and_corrupt_socket()` 接管重试循环：每轮写入后立即回读 `inp_depend6_inp6_icmp6filt` 字段，确认目标值落地才继续；**回读失败直接以 `FAIL_OOB_CORRUPT_EXHAUSTED`（`-91`）中止**，不再继续写入。
+- 原「最后一轮才判断失败」的写法改为落地标志位判断，避免已成功落地后仍进入失败分支。
+- `KRW_OUTER_RETRY_LIMIT` 维持 `5`：提高外层重试会让失败路径反复进入写阶段，在污染面收敛前不提升。
+
+### Notes
+
+- 3.2.13 引入的失败清理（`pe_v2_cleanup()`）保持不变，失败后仍可在 App 内重试。
+- 竞态本身仍有失败概率，`-90` / `-91` 属于正常失败路径；本轮修复的是失败路径上的内核污染。
+
+### Verification
+
+- `bash Tests/run_policy_tests.sh`：策略检查通过（`Info.plist` / `project.pbxproj` / `update.json` 三处版本号一致）。
+- Release `xcodebuild` 构建通过；`3106-3.2.14-unsigned.ipa` 的 sentinel 校验通过。
+
 ## [3.2.13 (41)] - 2026-12-21
 
 ### Fixed
