@@ -86,7 +86,11 @@ jobs:
           set -euo pipefail
           IPA=$(find release-assets -name '3106-*-unsigned.ipa' | head -1)
           [[ -n "$IPA" ]] || { echo "::error::IPA not found in artifact."; exit 1; }
-          mv "$IPA" "release-assets/3106-${VERSION}-unsigned.ipa"
+          TARGET="release-assets/3106-${VERSION}-unsigned.ipa"
+          # 上游产物通常已是目标文件名，此时无需改名（mv 同名会报错）。
+          if [[ "$IPA" != "$TARGET" ]]; then
+            mv "$IPA" "$TARGET"
+          fi
           cd release-assets
           sha256sum "3106-${VERSION}-unsigned.ipa" | tee SHA256SUMS.txt
           ls -lh
