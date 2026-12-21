@@ -94,46 +94,84 @@ expectFalse(ExploitRetryPolicy.canStart(isRunning: true, isSuccess: false),
 expectFalse(ExploitRetryPolicy.canStart(isRunning: false, isSuccess: true),
             "a succeeded chain is not re-run")
 
-// AutoRunBudget — the 3.2.17 reboot loop on iPhone17,1 / iOS 18.5.0. A panic
-// leaves no return value behind, so the only trace is an attempt that no
-// outcome cleared. The streak must stop auto-run, survive a reboot unchanged
-// (a reboot is evidence, not a fresh allowance), and reset as soon as the chain
-// reports back.
-var autoRun = AutoRunBudget(unattributedAttempts: 0)
+// AutoRunBudget — the reboot loop on iPhone17,1 / iOS 18.5.0.
+//
+// 3.2.18 got the persistence right and the reset wrong: it cleared the streak
+// whenever the chain *returned*, and the chain returning a reported -93 failure
+// is exactly what the device log shows right before the tap that panicked the
+// kernel. A reported failure is not evidence the next attempt will be better,
+// so the streak is cleared by success only.
+var autoRun = AutoRunBudget(consecutiveFailures: 0)
 expect(autoRun.allowsAutoRun, "a fresh install auto-runs")
-for _ in 0..<AutoRunBudget.maxUnattributedAttempts {
-    expect(autoRun.allowsAutoRun, "attempt within budget is allowed")
-    autoRun.recordAttempt()
+// One recorded failure is enough: repeating the attempt unasked is the loop.
+autoRun.recordFailure()
+expectFalse(autoRun.allowsAutoRun, "one recorded failure stops auto-run")
+expect(autoRun.allowsManualRun, "a tap is still allowed after one failure")
+
+for _ in 0..<(AutoRunBudget.maxConsecutiveFailures - 1) {
+    autoRun.recordFailure()
 }
-expectFalse(autoRun.allowsAutoRun, "a full unattributed streak blocks auto-run")
+expectFalse(autoRun.allowsManualRun, "a full failure streak needs a tap confirmation")
+expect(autoRun.consecutiveFailures == AutoRunBudget.maxConsecutiveFailures,
+       "the streak counts every recorded failure")
+
+// The 3.2.18 regression, stated directly: a chain that returned a reported
+// failure must leave the streak alone. Clearing it here is what let the next
+// launch retry and panic.
+var reportedFailure = AutoRunBudget(consecutiveFailures: 2)
+reportedFailure.recordFailure()
+expect(reportedFailure.consecutiveFailures == 3,
+       "a reported failure adds to the streak instead of clearing it")
+
+// Only a success proves the device can take another attempt.
+var succeeded = AutoRunBudget(consecutiveFailures: 2)
+succeeded.recordSuccess()
+expect(succeeded.consecutiveFailures == 0, "only a success clears the streak")
 
 // The panic loop shape: the device restarts and the same streak is still there.
 // Resetting on a new boot would keep the loop alive forever, so nothing in the
 // budget may depend on the boot id.
-var loop = AutoRunBudget(unattributedAttempts: AutoRunBudget.maxUnattributedAttempts)
+var loop = AutoRunBudget(consecutiveFailures: AutoRunBudget.maxConsecutiveFailures)
 expectFalse(loop.allowsAutoRun, "the streak survives a reboot unchanged")
 expect(Mirror(reflecting: loop).children.count == 1,
        "the budget has no boot-dependent state left to reset the streak")
 
-// A returned chain — success or a reported failure — proves the app survived.
-var survived = AutoRunBudget(unattributedAttempts: 2)
-survived.recordOutcome()
-expect(survived.unattributedAttempts == 0, "a returned chain clears the streak")
-
-// AutoRunStore must persist through the defaults suite it is given.
+// AutoRunStore must persist through the defaults suite it is given, and count
+// tapped attempts too — a tap is intent, not proof of stability.
 let autoRunSuite = UserDefaults(suiteName: "kexploit.auturun.tests")!
 autoRunSuite.removePersistentDomain(forName: "kexploit.auturun.tests")
-for _ in 0..<AutoRunBudget.maxUnattributedAttempts {
-    expect(AutoRunStore.consumeAttempt(defaults: autoRunSuite), "auto-run allowed within budget")
-}
+expect(AutoRunStore.consumeAttempt(defaults: autoRunSuite), "auto-run allowed on a clean slate")
 expectFalse(AutoRunStore.consumeAttempt(defaults: autoRunSuite),
-            "auto-run refused after the streak")
-expect(AutoRunStore.load(defaults: autoRunSuite).unattributedAttempts
-        == AutoRunBudget.maxUnattributedAttempts,
+            "auto-run refused once a failure is on record")
+expect(AutoRunStore.load(defaults: autoRunSuite).consecutiveFailures == 1,
         "the streak is persisted, not just held in memory")
-AutoRunStore.clearStreak(defaults: autoRunSuite)
+for _ in 1..<AutoRunBudget.maxConsecutiveFailures {
+    expect(AutoRunStore.consumeManualAttempt(defaults: autoRunSuite),
+           "tapped retry allowed within budget")
+}
+expectFalse(AutoRunStore.consumeManualAttempt(defaults: autoRunSuite),
+            "a tapped attempt is refused once the streak is exhausted")
+expect(AutoRunStore.load(defaults: autoRunSuite).consecutiveFailures
+        == AutoRunBudget.maxConsecutiveFailures,
+        "the streak is persisted, not just held in memory")
+
+// A success reopens both paths.
+AutoRunStore.recordSuccess(defaults: autoRunSuite)
+expect(AutoRunStore.load(defaults: autoRunSuite).consecutiveFailures == 0,
+       "a success clears the persisted streak")
 expect(AutoRunStore.consumeAttempt(defaults: autoRunSuite),
-       "a reported outcome reopens auto-run")
+       "a success reopens auto-run")
+expect(AutoRunStore.consumeManualAttempt(defaults: autoRunSuite),
+       "a success reopens tapped retries")
+
+// A tapped attempt counts toward the streak as well.
+let tappedSuite = UserDefaults(suiteName: "kexploit.auturun.tapped")!
+tappedSuite.removePersistentDomain(forName: "kexploit.auturun.tapped")
+expect(AutoRunStore.consumeManualAttempt(defaults: tappedSuite),
+       "a tapped attempt is allowed on a fresh install")
+expect(AutoRunStore.load(defaults: tappedSuite).consecutiveFailures == 1,
+       "a tapped attempt is counted")
+tappedSuite.removePersistentDomain(forName: "kexploit.auturun.tapped")
 autoRunSuite.removePersistentDomain(forName: "kexploit.auturun.tests")
 
 // iOS 17 kernel range

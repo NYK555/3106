@@ -16,6 +16,7 @@ struct UnlockView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var appState: AppState
     @ObservedObject private var logStore = AppLog.shared
+    @State private var showRetryWarning = false
 
     var body: some View {
         List {
@@ -107,7 +108,15 @@ struct UnlockView: View {
     private var actionSection: some View {
         Section {
             Button {
-                appState.runKernelExploitIfNeeded()
+                // Once the streak is exhausted, every earlier attempt ended in a
+                // failure or a reboot, so the next one is a deliberate choice and
+                // the user is told what is likely to happen instead of being
+                // handed a button that quietly reboots the device again.
+                if appState.retryNeedsConfirmation {
+                    showRetryWarning = true
+                } else {
+                    appState.runKernelExploitIfNeeded()
+                }
             } label: {
                 HStack {
                     if appState.kernelExploitRunning {
@@ -125,7 +134,17 @@ struct UnlockView: View {
         } footer: {
             // Concrete, because a reboot mid-chain is a real outcome and the
             // user should know it before pressing rather than after.
-            Text(language.text("unlock.warning"))
+            Text(language.text(appState.retryNeedsConfirmation
+                               ? "unlock.warning_streak"
+                               : "unlock.warning"))
+        }
+        .alert(language.text("unlock.confirm_title"), isPresented: $showRetryWarning) {
+            Button(language.text("common.cancel"), role: .cancel) {}
+            Button(language.text("unlock.confirm_run"), role: .destructive) {
+                appState.runKernelExploitIfNeeded(confirmed: true)
+            }
+        } message: {
+            Text(language.text("unlock.confirm_message"))
         }
     }
 

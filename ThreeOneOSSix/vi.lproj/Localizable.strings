@@ -330,6 +330,7 @@
 "logs.empty_title" = "Chưa có nhật ký";
 "logs.empty_message" = "Hoạt động exploit và chỉnh sửa sẽ xuất hiện tại đây trong phiên này.";
 "logs.paginated" = "Đọc theo trang";
+"logs.file_note" = "Cũng được lưu vào Tệp › 3106 › 3106-latest.log. Phiên trước được giữ làm 3106-previous.log và phát lại ở đây khi khởi động.";
 
 "diagnostics.title" = "Báo cáo chẩn đoán";
 "diagnostics.empty" = "Không có gì để hiển thị.";
@@ -1628,6 +1629,10 @@
 "unlock.retry" = "Thử lại mở khóa";
 "unlock.retry_hint" = "Lần chạy trước đã thất bại. Bạn có thể thử lại ngay; nếu thiết bị vừa không ổn định, hãy khởi động lại trước.";
 "unlock.limited_detail" = "Quyền đọc/ghi kernel đã hoạt động nhưng đầu dò thoát hộp cát chưa xác nhận. Nếu đọc/ghi vùng chứa thất bại, hãy gửi nhật ký ở trên cho nhà phát triển.";
+"unlock.warning_streak" = "Ba lần mở khóa gần nhất đã thất bại hoặc khiến thiết bị khởi động lại. Hãy khởi động lại thiết bị trước khi thử — thử ngay bây giờ nhiều khả năng sẽ khởi động lại lần nữa.";
+"unlock.confirm_title" = "Vẫn chạy chuỗi khai thác nhân?";
+"unlock.confirm_message" = "Ba lần thử gần nhất đã thất bại hoặc khiến thiết bị khởi động lại. Nếu bạn tiếp tục và thiết bị khởi động lại, sẽ không có thêm lần thử tự động nào. Nên khởi động lại thiết bị trước.";
+"unlock.confirm_run" = "Vẫn chạy";
 
 /* Splash ad cache blocker */
 "adlock.title" = "Khóa chính xác bộ nhớ đệm quảng cáo màn hình khởi động";

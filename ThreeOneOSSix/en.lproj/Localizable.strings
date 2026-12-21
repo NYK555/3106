@@ -330,6 +330,7 @@
 "logs.empty_title" = "No Log Entries";
 "logs.empty_message" = "Exploit and editor activity will appear here during this session.";
 "logs.paginated" = "Paged reader";
+"logs.file_note" = "Also saved to Files › 3106 › 3106-latest.log. The previous session is kept as 3106-previous.log and replayed here at launch.";
 
 "diagnostics.title" = "Diagnostics report";
 "diagnostics.empty" = "Nothing to display.";
@@ -1628,6 +1629,10 @@
 "unlock.retry" = "Retry unlock";
 "unlock.retry_hint" = "The last run failed. You can retry now; restart the device first if it was unstable.";
 "unlock.limited_detail" = "Kernel R/W is active but the sandbox escape probe did not confirm it. If container reads or writes fail, send the log above to the developer.";
+"unlock.warning_streak" = "The last three unlock attempts failed or rebooted the device. Restart the device before trying again — another attempt now is likely to reboot it.";
+"unlock.confirm_title" = "Run the kernel chain anyway?";
+"unlock.confirm_message" = "The last three attempts failed or rebooted the device. If you continue and the device restarts, nothing more will be attempted on its own. Consider restarting first.";
+"unlock.confirm_run" = "Run anyway";
 
 /* Splash ad cache blocker */
 "adlock.title" = "Splash Ad Cache Blocker";

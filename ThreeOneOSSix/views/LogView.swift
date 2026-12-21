@@ -73,6 +73,16 @@ struct LogView: View {
                 }
             }
             .background(AppTheme.consoleBackground.ignoresSafeArea())
+            .safeAreaInset(edge: .bottom) {
+                Text(language.text("logs.file_note"))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, AppTheme.pageInset)
+                    .padding(.vertical, 8)
+                    .background(.bar)
+            }
             .navigationTitle(language.text("logs.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

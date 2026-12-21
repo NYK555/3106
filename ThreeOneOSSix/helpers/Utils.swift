@@ -7,8 +7,111 @@ import Combine
 class AppLog: ObservableObject {
     static let shared = AppLog()
     @Published var entries: [String] = []
+    /// Every line reaches the durable file synchronously, before it is queued
+    /// for the UI: C-side output arrives through the stderr pipe on a
+    /// background thread, and a panic must not strand the lines already printed.
     func append(_ msg: String) {
+        LaunchLog.append(msg)
         DispatchQueue.main.async { self.entries.append(msg) }
+    }
+
+    /// Replays a previous session into the view without duplicating it on disk:
+    /// the new file must not contain a copy of the old one, or every reboot
+    /// would grow the log by a full tail.
+    func replay(_ lines: [String]) {
+        DispatchQueue.main.async { self.entries.append(contentsOf: lines) }
+    }
+}
+
+/// Durable log file: `Documents/3106-latest.log`.
+///
+/// The in-app log is an in-memory array, so every line vanished with the process
+/// whenever the chain panicked and the device rebooted — the exact moment the
+/// log matters most. A panic gives the app no chance to flush, so each line is
+/// written with raw `write(2)` on an `O_SYNC` descriptor: the bytes reach the
+/// file as the line is produced, not when the process exits.
+///
+/// `Documents` is exposed to the Files app (`UIFileSharingEnabled`), so the file
+/// can be pulled off the device even when the app will not come back up.
+///
+/// Rotation: at launch the previous session's file is moved to
+/// `3106-previous.log` and its tail is replayed into the in-app log, so a
+/// reboot leaves both the crashed session and the new one readable.
+enum LaunchLog {
+    static let fileName = "3106-latest.log"
+    static let previousFileName = "3106-previous.log"
+    static let replayLineLimit = 200
+
+    private static let lock = NSLock()
+    private static var fd: Int32 = -1
+
+    static var directory: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+
+    static var latestURL: URL { directory.appendingPathComponent(fileName) }
+    static var previousURL: URL { directory.appendingPathComponent(previousFileName) }
+
+    /// Rotates the last session aside, opens a fresh file, and returns the tail
+    /// of the session that just ended (empty on a first launch).
+    static func beginSession() -> [String] {
+        let fm = FileManager.default
+        var replay: [String] = []
+        if fm.fileExists(atPath: latestURL.path) {
+            replay = tail(of: latestURL)
+            try? fm.removeItem(at: previousURL)
+            try? fm.moveItem(at: latestURL, to: previousURL)
+        }
+
+        lock.lock()
+        defer { lock.unlock() }
+        if fd >= 0 { close(fd); fd = -1 }
+        // O_SYNC: a panic between lines must not cost the lines already written.
+        fd = open(latestURL.path, O_WRONLY | O_CREAT | O_TRUNC | O_SYNC, 0o644)
+        if fd < 0 {
+            fd = open(latestURL.path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+        }
+        return replay
+    }
+
+    static func append(_ line: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard fd >= 0 else { return }
+        var bytes = Array(line.utf8)
+        bytes.append(0x0A)
+        bytes.withUnsafeBytes { buffer in
+            guard let base = buffer.baseAddress else { return }
+            var written = 0
+            while written < buffer.count {
+                let n = write(fd, base + written, buffer.count - written)
+                if n <= 0 { break }
+                written += n
+            }
+        }
+    }
+
+    /// Last `limit` lines of a log file, tolerant of a truncated tail.
+    ///
+    /// Reads only the end of the file: an `O_SYNC` session log can grow to
+    /// several megabytes, and a panic-time replay must not pay for the whole
+    /// thing on the launch path.
+    static func tail(of url: URL, limit: Int = replayLineLimit) -> [String] {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return [] }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        // 200 lines of kernel output is comfortably under 64 KiB.
+        let window: UInt64 = 64 * 1024
+        let start = size > window ? size - window : 0
+        try? handle.seek(toOffset: start)
+        let data = handle.readDataToEndOfFile()
+        var text = String(decoding: data, as: UTF8.self)
+        if start > 0, let newline = text.firstIndex(of: "\n") {
+            // Drop the partial first line left by the byte window.
+            text = String(text[text.index(after: newline)...])
+        }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: true)
+        return lines.suffix(limit).map(String.init)
     }
 }
 /// Original stderr, kept open before `setupLogCapture` redirects fd 2. Writing
@@ -18,7 +121,7 @@ private var consoleStderrFD: Int32 = -1
 
 func log(_ msg: String) {
     let line = "[3106/\(buildStamp)] \(msg)"
-    AppLog.shared.append(line)
+    AppLog.shared.append(line)  // also appends to the durable log file
     let fd = consoleStderrFD
     if fd >= 0 {
         var bytes = Array(line.utf8)

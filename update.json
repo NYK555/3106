@@ -1,8 +1,8 @@
 {
-  "version": "3.2.18",
-  "build": 46,
-  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.18",
-  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.18/3106-3.2.18-unsigned.ipa",
-  "notes": "修复 3.2.17 的重启循环：设备在内核链中途重启后，App 回到前台会再次自动启动内核链，形成「重启 → 解锁中 → 再重启」。现在自动启动改为持久失败连击计数，只有内核链正常返回（成功或已上报的失败）才清零；panic 不会返回，因此重启本身被计为一次未归因尝试，连续 3 次后停止自动启动，Unlock 横幅点击仍可手动重试。同时 socket 达上限后的「等待 zone 回收」限制为最多 6 次，不再无限等待。",
+  "version": "3.2.19",
+  "build": 47,
+  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.19",
+  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.19/3106-3.2.19-unsigned.ipa",
+  "notes": "修复 3.2.18 仍会重启：3.2.18 把「内核链正常返回」当成存活证据并清零失败计数，但返回 -93 恰恰说明这次尝试失败了——日志中 -93 之后的那次重试才导致设备重启。现在只有成功才清零，任何一次已记录的失败都会停止自动启动；手动重试累计 3 次后需二次确认。同时日志改为逐行落盘到「文件 › 3106 › 3106-latest.log」，上次会话保留为 3106-previous.log 并在启动时回放，设备重启后不再丢失现场。",
   "published": "2026-12-21"
 }

@@ -4,6 +4,45 @@ All notable user-facing changes are documented in this file.
 
 ## [Unreleased]
 
+## [3.2.19 (47)] - 2026-12-21
+
+### Fixed
+
+- **仍然重启：3.2.18 的失败计数被「正常返回」清掉了。**
+  #### 根因
+
+  3.2.18 引入了持久失败计数，但把「内核链返回」当作「进程存活」的证据并清零——包括返回 `-93` 的那一次。
+  真机日志显示的顺序是：`-93` 失败 → 界面提示可重试 → 再次点击 → 本次 panic → 设备重启。
+  计数在第一步就被清零，于是下一次启动仍然自动运行，循环没有被切断。
+
+  关键区别：**返回失败并不证明这台设备能成功，只有成功才证明。**
+  #### 改动
+
+  - `AutoRunBudget` 改为「只有成功才清零」：
+    - `allowsAutoRun` 要求 `consecutiveFailures == 0`，任何一次已记录的失败都停止自动启动；
+    - `recordSuccess()` 是唯一的清零入口，`recordFailure()` 只增加。
+  - 手动重试同样计数（`consumeManualAttempt`），因为点击是意图，不是稳定性证据；
+    连续 3 次后 Unlock 页弹出确认框（`unlock.confirm_title` / `unlock.confirm_message` / `unlock.confirm_run`），
+    确认后才允许继续。
+  - 日志改为逐行落盘（`helpers/Utils.swift` 的 `LaunchLog`）：
+    - `Documents/3106-latest.log`，以 `O_SYNC` 写入，panic 前已打印的行不会丢；
+    - 启动时把上一次会话移到 `3106-previous.log`，并把尾部 200 行回放到 App 内日志；
+    - 日志页底部显示文件路径，`UIFileSharingEnabled` 已开启，可直接从「文件」取走。
+  - 内核链本身未改动：3.2.18 的 `KRW_ZONE_TRIM_WAIT_LIMIT`（6 次）、`FAIL_ZONE_TRIM_EXHAUSTED`（93）
+    与失败路径重置 `gPoisonedPorts` 全部保持不变。
+
+### Notes
+
+- 本版不提高内核链成功率，只保证「失败之后不会再自己重启」。
+- 3.2.13 的失败清理、3.2.14 的写入校验、3.2.15 的 `surface_munlock`、3.2.16 的跳过继续扫描、3.2.17 的毒化端口保持不变。
+
+### Verification
+
+- `Tests/main.swift` 的 `AutoRunBudget` 断言覆盖：一次失败即停止自动启动、满 3 次需确认、
+  已上报的失败不清零、只有成功清零、计数跨重启保持不变、`UserDefaults` 持久化、手动计数。
+- 四语文案键集一致（1747 键），新增 5 个键无格式符。
+- 三处版本号一致（`project.pbxproj` / `Info.plist` / `update.json`）。
+
 ## [3.2.18 (46)] - 2026-12-21
 
 ### Fixed

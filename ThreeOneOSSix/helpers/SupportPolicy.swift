@@ -39,56 +39,62 @@ enum ExploitRetryPolicy {
     }
 }
 
-/// Decides whether the kernel chain may start by itself at launch.
+/// Decides whether the kernel chain may start without the user asking.
 ///
-/// 3.2.17 rebooted in a loop on an iPhone17,1 running iOS 18.5.0: the chain
-/// panicked the kernel, the phone came back with the app still frontmost, the
-/// launch auto-run fired again, and the device never settled. Nothing in the
-/// app could notice, because a panic is not a return value — the process just
-/// disappears.
+/// 3.2.17 rebooted in a loop on an iPhone17,1 running iOS 18.5.0. 3.2.18 tried
+/// to fix that with a persisted streak, but cleared it whenever the chain
+/// *returned* — including the reported `-93` failure. The device log for that
+/// build shows exactly what followed: `-93`, a tap, a panic, a reboot. A chain
+/// that fails with a report has not proved the device is stable; only a success
+/// has.
 ///
-/// The fix is a counter that only a *returned* chain can clear:
+/// So the streak is cleared by success and by nothing else:
 ///
-/// - before every automatic attempt the counter goes up and is persisted;
-/// - the chain returning at all — success or a reported failure — proves the
-///   app survived, so the counter resets;
+/// - every start (automatic or tapped) increments a persisted counter;
+/// - only a successful chain resets it to zero;
 /// - a panic never returns, so its attempt stays counted across the reboot.
 ///
-/// A streak of such attempts is exactly the shape of a reboot loop, and after
-/// `maxUnattributedAttempts` of them auto-run stops. A tap on the Unlock banner
-/// always works, so a device that merely needed one more try is never locked
-/// out. Deliberately no "fresh boot" allowance: resetting on reboot is what
-/// would keep the loop alive.
+/// Auto-run then requires a clean slate — `consecutiveFailures == 0`. One
+/// recorded failure is already proof that this device did not take the chain
+/// last time, and repeating it unasked is precisely the loop. A tap still
+/// works, and only after `maxConsecutiveFailures` tapped attempts in a row does
+/// the UI ask the user to confirm, because by then every attempt has ended in a
+/// failure or a reboot.
 struct AutoRunBudget: Equatable {
-    static let maxUnattributedAttempts = 3
+    static let maxConsecutiveFailures = 3
 
-    var unattributedAttempts: Int
+    var consecutiveFailures: Int
 
-    var allowsAutoRun: Bool { unattributedAttempts < Self.maxUnattributedAttempts }
+    /// Automatic starts need a clean slate: after any recorded failure the next
+    /// attempt has to be the user's decision.
+    var allowsAutoRun: Bool { consecutiveFailures == 0 }
 
-    /// Called right before the chain starts on its own.
-    mutating func recordAttempt() {
-        unattributedAttempts += 1
+    /// A tap is intent, so it keeps a budget; past it the UI asks for
+    /// confirmation instead of silently refusing.
+    var allowsManualRun: Bool { consecutiveFailures < Self.maxConsecutiveFailures }
+
+    mutating func recordFailure() {
+        consecutiveFailures += 1
     }
 
-    /// Called when the chain returned, whatever the verdict.
-    mutating func recordOutcome() {
-        unattributedAttempts = 0
+    /// Only a successful chain proves the device can take another attempt.
+    mutating func recordSuccess() {
+        consecutiveFailures = 0
     }
 }
 
 /// UserDefaults-backed home for `AutoRunBudget`.
 enum AutoRunStore {
-    static let streakKey = "kexploit.autoRun.unattributedAttempts"
+    static let streakKey = "kexploit.autoRun.consecutiveFailures"
 
     static func load(defaults: UserDefaults = .standard) -> AutoRunBudget {
         AutoRunBudget(
-            unattributedAttempts: defaults.integer(forKey: streakKey)
+            consecutiveFailures: defaults.integer(forKey: streakKey)
         )
     }
 
     static func save(_ budget: AutoRunBudget, defaults: UserDefaults = .standard) {
-        defaults.set(budget.unattributedAttempts, forKey: streakKey)
+        defaults.set(budget.consecutiveFailures, forKey: streakKey)
     }
 
     /// Returns true when the chain may start by itself, counting the attempt.
@@ -98,14 +104,26 @@ enum AutoRunStore {
             save(budget, defaults: defaults)
             return false
         }
-        budget.recordAttempt()
+        budget.recordFailure()  // optimistic: success will clear it
         save(budget, defaults: defaults)
         return true
     }
 
-    static func clearStreak(defaults: UserDefaults = .standard) {
+    /// Counts a manually tapped attempt and reports whether it may proceed.
+    static func consumeManualAttempt(defaults: UserDefaults = .standard) -> Bool {
         var budget = load(defaults: defaults)
-        budget.recordOutcome()
+        guard budget.allowsManualRun else {
+            save(budget, defaults: defaults)
+            return false
+        }
+        budget.recordFailure()
+        save(budget, defaults: defaults)
+        return true
+    }
+
+    static func recordSuccess(defaults: UserDefaults = .standard) {
+        var budget = load(defaults: defaults)
+        budget.recordSuccess()
         save(budget, defaults: defaults)
     }
 }

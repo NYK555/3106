@@ -318,6 +318,7 @@
 "logs.empty_title" = "로그 항목 없음";
 "logs.empty_message" = "이 세션 동안 익스플로잇 및 편집기 활동이 여기에 표시됩니다.";
 "logs.paginated" = "페이지 뷰어";
+"logs.file_note" = "파일 › 3106 › 3106-latest.log에도 저장됩니다. 이전 세션은 3106-previous.log로 보관되며 실행 시 여기에 다시 표시됩니다.";
 "diagnostics.title" = "진단 보고서";
 "diagnostics.empty" = "표시할 내용이 없습니다.";
 "diagnostics.page_of" = "%ld / %ld 페이지";
@@ -1593,6 +1594,10 @@
 "unlock.retry" = "다시 잠금 해제";
 "unlock.retry_hint" = "지난 실행이 실패했습니다. 바로 다시 시도할 수 있으며, 기기가 불안정했다면 먼저 재시동하는 것이 안전합니다.";
 "unlock.limited_detail" = "커널 읽기/쓰기는 활성화되었지만 샌드박스 탈출 확인은 실패했습니다. 컨테이너 읽기/쓰기가 실패하면 위 로그를 개발자에게 보내 주세요.";
+"unlock.warning_streak" = "최근 세 번의 잠금 해제가 실패했거나 기기를 재시동했습니다. 다시 시도하기 전에 기기를 재시동하세요. 지금 다시 시도하면 기기가 또 재시동될 가능성이 높습니다.";
+"unlock.confirm_title" = "그래도 커널 체인을 실행할까요?";
+"unlock.confirm_message" = "최근 세 번의 시도가 실패했거나 기기를 재시동했습니다. 계속 진행해 기기가 재시동되면 더 이상 자동으로 시도하지 않습니다. 먼저 재시동하는 것이 좋습니다.";
+"unlock.confirm_run" = "그래도 실행";
 
 /* Splash ad cache blocker */
 "adlock.title" = "스플래시 광고 캐시 정밀 잠금";

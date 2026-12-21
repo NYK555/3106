@@ -330,6 +330,7 @@
 "logs.empty_title" = "没有日志条目";
 "logs.empty_message" = "本次会话中的漏洞利用和编辑器活动将显示在这里。";
 "logs.paginated" = "分页阅读";
+"logs.file_note" = "同时保存到「文件 › 3106 › 3106-latest.log」。上一次会话保留为 3106-previous.log，并在启动时回放到这里。";
 
 "diagnostics.title" = "诊断报告";
 "diagnostics.empty" = "没有可显示的诊断内容。";
@@ -1628,6 +1629,10 @@
 "unlock.retry" = "重试解锁";
 "unlock.retry_hint" = "上次运行失败。可以直接重试；如果设备刚才不稳定，先重启设备再试更稳妥。";
 "unlock.limited_detail" = "内核读写已激活，但沙盒逃逸探测未确认；若容器读写失败，请把上方日志反馈给开发者。";
+"unlock.warning_streak" = "最近三次解锁都失败或让设备重启了。请先重启设备再试——现在再试很可能会再次重启。";
+"unlock.confirm_title" = "仍要运行内核链吗？";
+"unlock.confirm_message" = "最近三次尝试都失败或导致设备重启。如果继续后设备重启，之后不会再自动尝试任何操作。建议先重启设备。";
+"unlock.confirm_run" = "仍然运行";
 
 /* Splash ad cache blocker */
 "adlock.title" = "开屏广告缓存精准锁死";

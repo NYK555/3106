@@ -22,10 +22,21 @@ struct ThreeOneOSSixApp: App {
         // reads UserDefaults on every access, so a write here is visible to
         // the first render. A stored value always wins — see seedIfNeeded.
         LanguageResolver.seedIfNeeded()
+        // Open the durable log first so the launch line below lands on disk,
+        // then replay the previous session's tail: after a panic reboot the
+        // only way to see what happened is the file the last session left.
+        // Nothing before this point calls log(), and LaunchLog.append drops
+        // lines while the descriptor is closed.
+        let replayed = LaunchLog.beginSession()
         setupLogCapture()
         let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let appBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         let cpu = DeviceCPU.cpuFamily.map { String(format: "0x%X", $0) } ?? "unknown"
+        if !replayed.isEmpty {
+            log("app: previous session left \(replayed.count) log lines (Documents/\(LaunchLog.previousFileName))")
+            AppLog.shared.replay(replayed.map { "… \($0)" })
+            log("app: end of previous session log")
+        }
         log("app: 3106 \(appVersion) (\(appBuild)) launching — iOS \(AppInfo.osVersion) (\(AppInfo.osBuild)) \(AppInfo.machineName) cpu=\(cpu)")
         SandboxAccess.prepare()
         TempSpaceRegistry.purgeExpired()
@@ -253,8 +264,8 @@ class AppState: ObservableObject {
     /// 3.2.6 ran the chain at launch; 3.2.7 moved it behind a banner whose
     /// NavigationLink could not navigate, so many users never ran it at all
     /// (the 3.2.8-34 beta log contains no `app: running …` line). Auto-run is
-    /// back for the kernel backend only: once per launch, never after a
-    /// settled failure (a tap on the banner still retries).
+    /// back for the kernel backend only: once per launch, and never while a
+    /// failure is on record (a tap on the banner still retries).
     private var autoRunAttempted = false
 
     private func autoRunKernelExploitIfNeeded() {
@@ -264,16 +275,24 @@ class AppState: ObservableObject {
               !exploitStatus.isSuccess,
               !exploitStatus.isFailed else { return }
         autoRunAttempted = true
-        // A device that reboots during the chain never reports back, so the
-        // only trace of a panic loop is an attempt count that no outcome ever
-        // cleared. Stop auto-starting once that streak looks like a reboot
-        // cycle; the Unlock banner still runs the chain on a tap.
+        // A chain that panics never reports back, and a chain that returns a
+        // reported failure is not evidence the next one will be better: the
+        // 3.2.18 log shows -93 followed by a tap that rebooted the device. So
+        // only a success clears the streak, and a streak of failures is
+        // exactly a reboot loop in the making. Stop auto-starting there.
         guard AutoRunStore.consumeAttempt() else {
-            log("app: skipped automatic kernel exploit after repeated unattributed attempts — tap Unlock to try again")
+            log("app: skipped automatic kernel exploit after \(AutoRunStore.load().consecutiveFailures) consecutive failures — restart the device before trying again")
             return
         }
         log("app: starting kernel exploit automatically")
-        runKernelExploitIfNeeded()
+        startKernelExploit()
+    }
+
+    /// True once the streak is exhausted: the next attempt should be a
+    /// deliberate choice, because every previous one ended in a failure or a
+    /// reboot.
+    var retryNeedsConfirmation: Bool {
+        !AutoRunStore.load().allowsManualRun
     }
 
     /// True when the app should offer the Unlock screen: a kernel backend that
@@ -305,7 +324,7 @@ class AppState: ObservableObject {
         }
     }
 
-    func runKernelExploitIfNeeded() {
+    func runKernelExploitIfNeeded(confirmed: Bool = false) {
         refreshKernelExploitStatus()
         // A tap is an explicit retry. The old `!exploitStatus.isFailed` guard
         // silently swallowed every tap after a failure while the orange banner
@@ -314,9 +333,19 @@ class AppState: ObservableObject {
             isRunning: kernelExploitRunning,
             isSuccess: exploitStatus.isSuccess
         ) else { return }
+        // A tap is explicit intent, but it is not evidence that the device can
+        // survive the chain. The 3.2.18 log has a -93 failure followed by a
+        // tap that rebooted the phone, so tapped attempts are counted too.
+        // `confirmed` is set only after the user acknowledged the warning, so
+        // that an exhausted streak asks once instead of blocking for good.
+        guard confirmed || AutoRunStore.consumeManualAttempt() else { return }
         if exploitStatus.isFailed {
             log("app: retrying kernel chain after a previous failure")
         }
+        startKernelExploit()
+    }
+
+    private func startKernelExploit() {
         kernelExploitRunning = true
         exploitStatus = .notStarted
         let backend = SandboxAccess.backend
@@ -325,16 +354,21 @@ class AppState: ObservableObject {
             let method = KernelExploit.runReportingVerdict()
             DispatchQueue.main.async {
                 self.kernelExploitRunning = false
-                // Reaching this point at all means the process survived the
-                // chain, so whatever happened was not a panic loop.
-                AutoRunStore.clearStreak()
                 if let method = method {
+                    // The only outcome that proves the device can take another
+                    // attempt. A reported failure proves nothing of the sort:
+                    // it stays on the streak.
+                    AutoRunStore.recordSuccess()
                     self.exploitStatus = .success(method: method)
                     log("app: \(method) access active")
                 } else {
                     self.exploitStatus = .failed(method: backend.displayName, code: -1)
+                    let streak = AutoRunStore.load().consecutiveFailures
+                    log("app: failure streak is now \(streak)/\(AutoRunBudget.maxConsecutiveFailures)")
                     if backend == .worseQuery && !SandboxAccess.hasAppGroup {
                         log("app: worse_query needs an App Group; re-sign with a tool that provides one")
+                    } else if streak >= AutoRunBudget.maxConsecutiveFailures {
+                        log("app: \(backend.displayName) setup failed \(streak) times in a row — restart the device before trying again")
                     } else {
                         log("app: \(backend.displayName) setup failed — tap retry to run the chain again")
                     }
