@@ -1,0 +1,144 @@
+name: Publish 3106 IPA to Releases
+
+# 本仓库为 QuinnTangO/3106 的 fork，代码直接同步自上游。
+# 上游已提供「Build unsigned IPA」工作流（build-unsigned-ipa.yml，含编译、
+# 策略测试与产物校验），本工作流不重复编译，而是复用它的构建产物：
+#   上游构建成功 → 下载 3106-unsigned-ipa → 打 tag v<版本号> → 发布到 Releases。
+# 版本号取自 ThreeOneOSSix.xcodeproj 的 MARKETING_VERSION（与上游 release.sh 一致）。
+on:
+  workflow_run:
+    workflows: ["Build unsigned IPA"]
+    types: [completed]
+    branches: [3106, main]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "「Build unsigned IPA」的运行 ID（留空则自动选取最近一次成功运行）"
+        required: false
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: release-3106
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish release
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+
+    steps:
+      - name: Resolve source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          RUN_ID="${INPUT_RUN_ID:-${EVENT_RUN_ID:-}}"
+          if [[ -z "$RUN_ID" ]]; then
+            RUN_ID=$(gh api "repos/${{ github.repository }}/actions/workflows/build-unsigned-ipa.yml/runs?status=success&per_page=1" \
+              --jq '.workflow_runs[0].id')
+          fi
+          [[ -n "$RUN_ID" ]] || { echo "::error::No successful build run found."; exit 1; }
+          SHA=$(gh api "repos/${{ github.repository }}/actions/runs/$RUN_ID" --jq '.head_sha')
+          {
+            echo "RUN_ID=$RUN_ID"
+            echo "SOURCE_SHA=$SHA"
+          } >> "$GITHUB_ENV"
+          echo "Using build run $RUN_ID at $SHA"
+
+      - name: Checkout source commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          fetch-depth: 0
+
+      - name: Read version from project
+        run: |
+          set -euo pipefail
+          PBX="ThreeOneOSSix.xcodeproj/project.pbxproj"
+          VERSION=$(grep -m1 'MARKETING_VERSION = ' "$PBX" | sed -E 's/.*= ([^;]+);/\1/' | tr -d ' ')
+          BUILD=$(grep -m1 'CURRENT_PROJECT_VERSION = ' "$PBX" | sed -E 's/.*= ([^;]+);/\1/' | tr -d ' ')
+          [[ -n "$VERSION" && -n "$BUILD" ]] || { echo "::error::Cannot read version from pbxproj."; exit 1; }
+          {
+            echo "VERSION=$VERSION"
+            echo "BUILD=$BUILD"
+          } >> "$GITHUB_ENV"
+          echo "3106 $VERSION (build $BUILD)"
+
+      - name: Download built IPA
+        uses: actions/download-artifact@v4
+        with:
+          name: 3106-unsigned-ipa
+          path: release-assets
+          run-id: ${{ env.RUN_ID }}
+          github-token: ${{ github.token }}
+
+      - name: Verify assets and checksum
+        run: |
+          set -euo pipefail
+          IPA=$(find release-assets -name '3106-*-unsigned.ipa' | head -1)
+          [[ -n "$IPA" ]] || { echo "::error::IPA not found in artifact."; exit 1; }
+          mv "$IPA" "release-assets/3106-${VERSION}-unsigned.ipa"
+          cd release-assets
+          sha256sum "3106-${VERSION}-unsigned.ipa" | tee SHA256SUMS.txt
+          ls -lh
+
+      - name: Check for an existing release
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            TAGGED_SHA=$(gh api "repos/${{ github.repository }}/git/ref/tags/v${VERSION}" \
+              --jq '.object.sha' 2>/dev/null || echo "")
+            if [[ "$TAGGED_SHA" == "$SOURCE_SHA" ]]; then
+              echo "Release v${VERSION} already published for this commit; nothing to do."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Release v${VERSION} exists for another commit; refreshing assets."
+              echo "skip=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update tag
+        if: steps.guard.outputs.skip != 'true'
+        run: |
+          TAG="v${VERSION}"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "Tag $TAG already exists."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "3106 $TAG (build $BUILD)"
+          git push origin "refs/tags/$TAG"
+
+      - name: Publish GitHub Release
+        if: steps.guard.outputs.skip != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: 3106 v${{ env.VERSION }}
+          body: |
+            **3106 ${{ env.VERSION }} (build ${{ env.BUILD }})**
+
+            未签名 IPA，由本仓库 fork 源码编译（上游工作流构建产物）。
+            安装前需自行签名。校验和见 `SHA256SUMS.txt`。
+
+            构建运行: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ env.RUN_ID }}
+          files: |
+            release-assets/3106-${{ env.VERSION }}-unsigned.ipa
+            release-assets/SHA256SUMS.txt
+          fail_on_unmatched_files: true
+          generate_release_notes: true
