@@ -1,8 +1,8 @@
 {
-  "version": "3.2.16",
-  "build": 44,
-  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.16",
-  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.16/3106-3.2.16-unsigned.ipa",
-  "notes": "提高 A18/A18 Pro 内核链单次成功率：此前任一页 OOB 读取重试落空都会以 FAILURE(-90) 中止整次运行，六次找到 wired 页后即整轮作废、需靠重启重掷骰子；现改为跳过该页继续扫描，且失败后不再把 seekingOffset 重置为 0 反复重扫同一批页。失败路径清理与写入校验保持不变。",
+  "version": "3.2.17",
+  "build": 45,
+  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.17",
+  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.17/3106-3.2.17-unsigned.ipa",
+  "notes": "修复重试后设备自动重启：腐蚀内核 PCB 成功后若 getsockopt 校验失败，旧代码仍会走 sockets_release 关闭这个已被改坏 icmp6filter 指针的 socket，内核在关闭时解引用该指针导致 panic。现腐蚀一旦落地即把该端口登记为毒化端口，任何路径都不再关闭它，只允许泄漏，重试不会再触发重启。",
   "published": "2026-12-21"
 }

@@ -4,6 +4,47 @@ All notable user-facing changes are documented in this file.
 
 ## [Unreleased]
 
+## [3.2.17 (45)] - 2026-12-21
+
+### Fixed
+
+- **重试后设备自动重启（卡在小菊花）**：腐蚀内核 PCB 成功后关闭该 socket 导致 panic。
+
+  #### 根因
+
+  `find_and_corrupt_socket()` 在 `corruptLanded` 之后已经回读确认写入落地——此时该 socket 的 `inpcb` 里 `inp_depend6.inp6_icmp6filt` 已被改写成 `inpListNextPointer + offset`（一个指向 rwSocket PCB 的假地址）。这一步**不可逆**。
+
+  但后续 `getsockopt()` 若没读到 marker，函数 `return -1`，调用方把它当普通失败继续扫描，最终在以下任一位置释放 socket：
+
+  ```c
+  void sockets_release(...) {
+      while (socketPorts.lastObject) {
+          mach_port_deallocate(...);   // 无条件关闭，包括被腐蚀的那个
+      }
+  }
+  ```
+
+  内核关闭 socket 时会走 `in6_pcbdetach` → 释放 `inp6_icmp6filt`，而该指针已被改写 → 解引用假地址 → **panic → 重启并卡在转圈**。
+
+  触发点有两个：单轮结束后的 `sockets_release`，以及 socket 达到上限时的 `sockets_release` + `sleep(20)`——后者正是"第二次要很久"的来源。
+
+  #### 改动
+
+  - 新增 `gPoisonedPorts`（`NSMutableSet`），在 `init_globals()` 初始化。
+  - 腐蚀落地后**立即**把该端口登记为毒化端口，位置放在 `getsockopt()` 之前——因为失败路径同样会走到释放。
+  - `sockets_release()` 跳过毒化端口，只泄漏不关闭。进程存活期间这些端口始终不被释放；端口随进程结束回收。
+  - 只毒化 `controlSocketIdx`（被改写 inpcb 的那个）；`controlSocketIdx + 1` 是 rwSocket，只是被指向的目标，本身未被改坏，仍可正常释放。
+
+### Notes
+
+- 3.2.13 的失败清理、3.2.14 的写入校验、3.2.15 的 `surface_munlock`、3.2.16 的跳过继续扫描全部保持不变。
+- 腐蚀成功但校验失败时，本轮继续扫描并重试**是安全的**：被改坏的端口已登记，不会再被释放。
+
+### Verification
+
+- `bash Tests/run_policy_tests.sh`：策略检查通过（三处版本号一致）。
+- Release `xcodebuild` 构建通过；`3106-3.2.17-unsigned.ipa` 的 sentinel 校验通过。
+
 ## [3.2.16 (44)] - 2026-12-21
 
 ### Fixed

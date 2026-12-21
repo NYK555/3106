@@ -18,9 +18,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 当前版本 | **3.2.16**（正式版，build 44） |
-| 当前发布 | **v3.2.16**（build 44，2026-12-21：提高 A18 / A18 Pro 内核链单次成功率——此前任一页 OOB 读取重试落空都会以 `-90` 中止整次运行，131072 个页只看 6 个就整轮作废、只能靠重启重掷骰子；现改为跳过该页继续扫描，且接管失败后不再把 `seekingOffset` 重置为 0 反复重扫同一批页。3.2.15 的 `surface_munlock` 与 3.2.14 的写入校验保持不变。SHA256 以 `dist/SHA256SUMS.txt` 为准） |
-| 上一版本 | **v3.2.15**（build 43，2026-12-21：修复 `pe_v2` 从未能接管目标物理页——找到 wired 页后只调用 `mach_vm_deallocate`，漏掉 `surface_munlock`，该物理页仍被 IOSurface 钉住、不会回到内核空闲链表；现释放前先解绑 IOSurface。真机已确认内核读写与沙盒逃逸成功。SHA256 以 `dist/SHA256SUMS.txt` 为准） |
+| 当前版本 | **3.2.17**（正式版，build 45） |
+| 当前发布 | **v3.2.17**（build 45，2026-12-21：修复重试后设备自动重启——腐蚀内核 PCB 成功后，该 socket 的 `icmp6filter` 指针已被改写成假地址（不可逆），但若随后 `getsockopt` 校验失败，旧代码仍会走 `sockets_release` 关闭它，内核在 `in6_pcbdetach` 中解引用该指针导致 panic；现腐蚀一旦落地即把该端口登记为毒化端口，任何路径都不再关闭，只允许泄漏。socket 上限处的 `sleep(20)` 正是「第二次要很久」的来源。SHA256 以 `dist/SHA256SUMS.txt` 为准） |
+| 上一版本 | **v3.2.16**（build 44，2026-12-21：提高 A18 / A18 Pro 内核链单次成功率——此前任一页 OOB 读取重试落空都会以 `-90` 中止整次运行，131072 个页只看 6 个就整轮作废；现改为跳过该页继续扫描，且接管失败后不再把 `seekingOffset` 重置为 0。SHA256 以 `dist/SHA256SUMS.txt` 为准） |
 | 支持系统 | iOS 17.0–18.7.1 · 26.0–26.6.1 · 26.7–26.7.2 · 27.0–27.2 · 27.3 beta 1（按 build 号校验，`24C5037i`） |
 | 访问后端 | kernel / `bad_query` / `worse_query`（按系统版本自动选择） |
 | 界面语言 | 简体中文 · English · Tiếng Việt · 한국어 |
@@ -62,6 +62,7 @@
 
 | 版本 | 主要内容 |
 | --- | --- |
+| **3.2.17** | 修复重试后设备自动重启——腐蚀内核 PCB 成功后，该 socket 的 `icmp6filter` 指针已被改写成假地址（不可逆），但若随后 `getsockopt` 校验失败，旧代码仍会走 `sockets_release` 关闭它，内核在 `in6_pcbdetach` 中解引用该指针导致 panic；现腐蚀一旦落地即把该端口登记为毒化端口，任何路径都不再关闭，只允许泄漏。socket 上限处的 `sleep(20)` 正是「第二次要很久」的来源 |
 | **3.2.16** | 提高 A18 / A18 Pro 内核链单次成功率——此前任一页 OOB 读取重试落空都会以 `-90` 中止整次运行，131072 个页只看 6 个就整轮作废、只能靠重启重掷骰子；现改为跳过该页继续扫描，且接管失败后不再把 `seekingOffset` 重置为 0 反复重扫同一批页。3.2.15 的 `surface_munlock` 与 3.2.14 的写入校验保持不变 |
 | **3.2.15** | 修复 `pe_v2` 从未能接管目标物理页——找到 wired 页后只调用 `mach_vm_deallocate`，漏掉 `surface_munlock`，该物理页仍被 IOSurface 钉住、不会回到内核空闲链表，socket 喷雾因此永远落不到这一页上（日志中从不出现 `pcbStartOffset`）；现释放前先解绑 IOSurface。同时把 OOB 读取预算从实际 100 次恢复到 600 次，并为竞态等待加上防挂死保护 |
 | **3.2.14** | 修复重试后内核 panic 导致自动重启并卡在转圈——物理写入原语 `physical_oob_write_mo()` 此前不校验竞态是否成功，每次调用盲写 20 份 4KB 载荷，未赢得竞态时会把数据写到错误物理页、破坏 `inpcb` 等内核结构；现改为单次写入，由调用方回读 `icmp6filt` 字段确认落地后才决定是否重试，回读失败立即以 `-91` 中止；外层重试上限维持 5，避免失败路径反复进入写阶段 |
@@ -171,7 +172,7 @@
 | --- | --- |
 | 无签名构建 | `xcodebuild -project ThreeOneOSSix.xcodeproj -scheme 3106 -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build` |
 | 策略测试 | `bash Tests/run_policy_tests.sh` |
-| 产物目录 | `dist/`，当前文件名 `3106-3.2.16-unsigned.ipa`，校验值以 `dist/SHA256SUMS.txt` 为准 |
+| 产物目录 | `dist/`，当前文件名 `3106-3.2.17-unsigned.ipa`，校验值以 `dist/SHA256SUMS.txt` 为准 |
 
 ## 下载与更新检查
 
@@ -179,7 +180,7 @@
 
 - 正式发布：<https://gitee.com/tangzhanyuan/3106/releases>
 - 更新清单：<https://gitee.com/tangzhanyuan/3106/raw/3106/update.json>
-- 当前版本：`3106-3.2.16-unsigned.ipa` / build 44，SHA256 以 `dist/SHA256SUMS.txt` 为准
+- 当前版本：`3106-3.2.17-unsigned.ipa` / build 45，SHA256 以 `dist/SHA256SUMS.txt` 为准
 - GitHub Releases 仅作项目主页与 IPA 备份镜像，不参与应用内更新检查。
 
 发布资产为未签名 IPA，需要按上面的签名方式自行签名后安装。
