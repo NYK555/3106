@@ -20,10 +20,6 @@ permissions:
   contents: write
   actions: read
 
-concurrency:
-  group: release-3106
-  cancel-in-progress: false
-
 jobs:
   publish:
     name: Publish release
@@ -31,6 +27,9 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success'
+    concurrency:
+      group: release-3106
+      cancel-in-progress: false
 
     steps:
       - name: Resolve source run
@@ -73,7 +72,32 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "3106 $VERSION (build $BUILD)"
 
+      # 多文件推送会产生多个提交，每个都会触发上游构建。中间提交往往带着旧
+      # 版本号，若任其发布就会用新产物覆盖旧版本的附件（v3.2.12 曾被 3.2.13
+      # 的产物覆盖）。只让分支最新提交发布，其余直接跳过。
+      - name: Skip if this commit is not the branch head
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          # 手动指定 run_id 时由用户决定发布哪次构建，不做 head 校验。
+          if [[ -n "${INPUT_RUN_ID:-}" ]]; then
+            echo "Manual dispatch with explicit run_id; skipping head check."
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          HEAD_SHA=$(gh api "repos/${{ github.repository }}/git/ref/heads/3106" --jq '.object.sha')
+          if [[ "$SOURCE_SHA" != "$HEAD_SHA" ]]; then
+            echo "::notice::Commit $SOURCE_SHA is not the head of 3106 ($HEAD_SHA); skipping publish."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Download built IPA
+        if: steps.head.outputs.skip != 'true'
         uses: actions/download-artifact@v4
         with:
           name: 3106-unsigned-ipa
@@ -82,6 +106,7 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: Verify assets and checksum
+        if: steps.head.outputs.skip != 'true'
         run: |
           set -euo pipefail
           IPA=$(find release-assets -name '3106-*-unsigned.ipa' | head -1)
@@ -97,18 +122,24 @@ jobs:
 
       - name: Check for an existing release
         id: guard
+        if: steps.head.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            # annotated tag 的 ref 指向 tag 对象，需要解引用才是提交 SHA。
             TAGGED_SHA=$(gh api "repos/${{ github.repository }}/git/ref/tags/v${VERSION}" \
-              --jq '.object.sha' 2>/dev/null || echo "")
+              --jq 'if .object.type == "tag" then .object.sha else .object.sha end' 2>/dev/null || echo "")
+            if [[ -n "$TAGGED_SHA" ]]; then
+              TAGGED_SHA=$(gh api "repos/${{ github.repository }}/git/tags/$TAGGED_SHA" \
+                --jq '.object.sha' 2>/dev/null || echo "$TAGGED_SHA")
+            fi
             if [[ "$TAGGED_SHA" == "$SOURCE_SHA" ]]; then
               echo "Release v${VERSION} already published for this commit; nothing to do."
               echo "skip=true" >> "$GITHUB_OUTPUT"
             else
-              echo "Release v${VERSION} exists for another commit; refreshing assets."
+              echo "Release v${VERSION} exists for commit ${TAGGED_SHA:-unknown}; refreshing assets."
               echo "skip=false" >> "$GITHUB_OUTPUT"
             fi
           else
@@ -116,7 +147,7 @@ jobs:
           fi
 
       - name: Create or update tag
-        if: steps.guard.outputs.skip != 'true'
+        if: steps.head.outputs.skip != 'true' && steps.guard.outputs.skip != 'true'
         run: |
           TAG="v${VERSION}"
           if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
@@ -129,7 +160,7 @@ jobs:
           git push origin "refs/tags/$TAG"
 
       - name: Publish GitHub Release
-        if: steps.guard.outputs.skip != 'true'
+        if: steps.head.outputs.skip != 'true' && steps.guard.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}
