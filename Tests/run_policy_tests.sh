@@ -59,13 +59,15 @@ fi
 bash "$ROOT/Tests/run_sandbox_static_tests.sh"
 
 # pe_v2 (A18 path) guardrails. Zone trimming is a reaction to pages returning to
-# the free list, so a round that freed no pages cannot win its socket quota back
-# and must not sleep through six 20-second waits: it reports -93 and lets the
-# caller start a new round with a fresh wired-page quota.
+# the free list, and the 3.2.20 device log (iPhone17,1 / iOS 18.5.0) shows the
+# first "waiting for zone trimming" line followed by a panic. A round that runs
+# out of sockets ends instead of sleeping through that window, and a page is
+# released only after the IOSurface pinning it is gone.
 KERNEL="$ROOT/ThreeOneOSSix/kexploit/kexploit_opa334.m"
 for needle in \
   'pagesFreedThisRound' \
-  'if (pagesFreedThisRound == 0)' \
+  'pe_v2_release_wired_pages(unsigned *freed)' \
+  'if (socketPortsCount >= maxSocketsCount)' \
   'if (socketPorts.count == 0)' \
   'pe_v2_cleanup();' \
   'if (corruptResult == FAIL_OOB_RETRY_EXHAUSTED)' \
@@ -75,6 +77,12 @@ for needle in \
     exit 1
   fi
 done
+
+# Sleeping through the kernel's reclaim window is the regression this guards.
+if grep -qF -- 'sleep(20)' "$KERNEL"; then
+  echo "FAIL: pe_v2 still sleeps waiting for zone trimming" >&2
+  exit 1
+fi
 
 swiftc -O \
   "$ROOT/ThreeOneOSSix/helpers/SupportPolicy.swift" \

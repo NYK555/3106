@@ -4,6 +4,46 @@ All notable user-facing changes are documented in this file.
 
 ## [Unreleased]
 
+## [3.2.21 (49)] - 2026-12-22
+
+### Fixed
+
+- **解锁过程中设备直接重启。**
+  #### 现场
+
+  3.2.20 真机日志（iPhone17,1 / iOS 18.5.0）停在第一次等待 zone 回收：
+
+  ```
+  [i] pe_v2: offset 0x58000: Found wired page 0x12ba40000
+  [+] pe_v2: Socket limit reached, waiting for zone trimming... (1/6)
+  （日志到此为止，设备重启）
+  ```
+
+  崩溃点在**等待窗口**，不在释放页或喷 socket 时。那一轮已释放 8 页，`pagesFreedThisRound > 0`，属合法路径。
+  #### 原因
+
+  `sleep(20)` 是唯一让出 CPU 等内核回收刚释放页的位置。这几秒里内核正在回收那些页，而 `pe_v2` 刚做完 `surface_munlock` → `mach_vm_deallocate`，页已不属于任何人。任何仍持有引用的路径都会在回收时踩到坏页。
+
+  3.2.8 在同样位置也等过并成功过，但它**从不**对 wired 页调用 `surface_munlock`（只对 search mapping 调用）。3.2.15 引入"先丢 IOSurface 再 deallocate"后，这个窗口第一次真正暴露。
+  #### 改动
+
+  - 撞 socket 配额立即 `FAILURE(FAIL_ZONE_TRIM_EXHAUSTED)`（`-93`），不再 `sleep(20)`；交给外层开新一轮，新一轮重新分配 2GB，物理布局不同。
+  - 删除 `sleep(20)` 与 `zoneTrimWaits`，等待路径整条移除。
+  - `mach_vm_deallocate` 失败时打印 `kr`、跳过该页、不计入 `pagesFreedThisRound`。此前无论成败都继续喷 socket。
+  - `pe_v2_release_wired_pages` 回报真实释放数（`released X of Y leftover wired pages`）。
+
+### Notes
+
+- 3.2.13 / 3.2.16 / 3.2.17 / 3.2.18 / 3.2.19 的修复与机制全部保留。
+- 成功路径未改动。
+
+### Verification
+
+- `local_policy_check.py` 26/26。
+- `Tests/run_policy_tests.sh` 新增门禁，含"出现 `sleep(20)` 即失败"。
+- 四语文案键集一致（1747 键）。
+- 三处版本号一致。
+
 ## [3.2.20 (48)] - 2026-12-22
 
 ### Fixed
