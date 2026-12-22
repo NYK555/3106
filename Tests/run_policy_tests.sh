@@ -58,6 +58,24 @@ fi
 # grep-level assertions that lstat/probe/flags/retry hardening stays in place.
 bash "$ROOT/Tests/run_sandbox_static_tests.sh"
 
+# pe_v2 (A18 path) guardrails. Zone trimming is a reaction to pages returning to
+# the free list, so a round that freed no pages cannot win its socket quota back
+# and must not sleep through six 20-second waits: it reports -93 and lets the
+# caller start a new round with a fresh wired-page quota.
+KERNEL="$ROOT/ThreeOneOSSix/kexploit/kexploit_opa334.m"
+for needle in \
+  'pagesFreedThisRound' \
+  'if (pagesFreedThisRound == 0)' \
+  'if (socketPorts.count == 0)' \
+  'pe_v2_cleanup();' \
+  'if (corruptResult == FAIL_OOB_RETRY_EXHAUSTED)' \
+  '#define KRW_ZONE_TRIM_WAIT_LIMIT'; do
+  if ! grep -qF -- "$needle" "$KERNEL"; then
+    echo "FAIL: pe_v2 guardrail missing: $needle" >&2
+    exit 1
+  fi
+done
+
 swiftc -O \
   "$ROOT/ThreeOneOSSix/helpers/SupportPolicy.swift" \
   "$ROOT/ThreeOneOSSix/helpers/GrantRetry.swift" \
