@@ -84,6 +84,23 @@ if grep -qF -- 'sleep(20)' "$KERNEL"; then
   exit 1
 fi
 
+# A round that runs out of sockets must END the round, not the whole chain.
+# FAILURE() is a longjmp to kexploit_opa334(); using it here is what made 3.2.21
+# abort on "round 1" and never try rounds 2-10.
+QUOTA_BLOCK=$(awk '/if \(socketPortsCount >= maxSocketsCount\)/,/^                }$/' "$KERNEL")
+if [ -z "$QUOTA_BLOCK" ]; then
+  echo "FAIL: socket quota block not found" >&2
+  exit 1
+fi
+if ! printf '%s' "$QUOTA_BLOCK" | grep -qF -- 'break;'; then
+  echo "FAIL: an exhausted socket quota must break out of the round, not abort the chain" >&2
+  exit 1
+fi
+if printf '%s' "$QUOTA_BLOCK" | grep -qF -- 'FAILURE('; then
+  echo "FAIL: socket quota block still longjmps out of the whole chain" >&2
+  exit 1
+fi
+
 swiftc -O \
   "$ROOT/ThreeOneOSSix/helpers/SupportPolicy.swift" \
   "$ROOT/ThreeOneOSSix/helpers/GrantRetry.swift" \

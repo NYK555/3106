@@ -4,6 +4,53 @@ All notable user-facing changes are documented in this file.
 
 ## [Unreleased]
 
+## [3.2.22 (50)] - 2026-12-23
+
+### Fixed
+
+- **解锁一直失败：socket 配额耗尽时中止了整条链，而不是结束当前轮。**
+  #### 现场
+
+  3.2.21 真机日志（iPhone17,1 / iOS 18.5.0），两次运行完全一致：
+
+  ```
+  [i] pe_v2: offset 0xa0000: Found wired page 0x30a24c000
+  [-] pe_v2: socket quota exhausted after 8 freed pages on round 1
+  [-] exploit aborted with failure code 93 (app stays alive)
+  [+] pe_v2: released 131064 of 131064 leftover wired pages
+  ```
+
+  注意 **`round 1`**：只有第 1 轮跑过，第 2–10 轮根本没开始。
+  #### 原因
+
+  3.2.21 把 `sleep(20)` 换成了 `FAILURE(FAIL_ZONE_TRIM_EXHAUSTED)`，但 `FAILURE` 不是返回值，它是：
+
+  ```c
+  #define FAILURE(c) kexploit_abort(c)   // -> longjmp(g_failureJmp, 1)
+  ```
+
+  所以它直接跳出了整个 `pe_v2`，`KRW_RACE_ROUND_LIMIT`（10 轮）形同虚设。9 轮的 2GB 与 socket 配额全部浪费，每次都是"释放 8 页 → 配额耗尽 → 整链退出"。
+
+  这是 3.2.20 引入、3.2.21 保留的设计错误：注释写着"交给外层开新一轮"，代码做的却是 abort。
+  #### 改动
+
+  - 配额耗尽改用 `break`，只结束当前扫描轮；外层 teardown 释放 mapping 与 socket，`raceRound` 前进到下一轮。
+  - `spray_socket` 一个 socket 都建不出来时同样 `break`，不再 `longjmp`。
+  - 日志改为 `... on round %d, trying another round`，下一轮是否继续一眼可见。
+  - `FAIL_ZONE_TRIM_EXHAUSTED` 保留在错误码表里，但 `pe_v2` 不再返回它；10 轮全败时仍报 `-92`。
+
+### Notes
+
+- 3.2.21 删除 `sleep(20)` 的目标保持不变：没有任何"等内核回收"的窗口，设备不再重启。本次两份日志都正常退出并释放了全部 131064 页。
+- 3.2.13 / 3.2.16 / 3.2.17 / 3.2.18 / 3.2.19 的修复全部保留。
+
+### Verification
+
+- `local_policy_check.py` 29/29。新增：配额块必须含 `break;`、不得含 `FAILURE(`、全文件不得出现 `FAILURE(FAIL_ZONE_TRIM_EXHAUSTED)`。
+- `Tests/run_policy_tests.sh` 用 awk 提取配额块并做同样的两项断言；已用"把 break 换回 FAILURE"的反例验证该门禁会失败。
+- 四语文案键集一致（1747 键，无新增文案）。
+- 三处版本号一致。
+
 ## [3.2.21 (49)] - 2026-12-22
 
 ### Fixed

@@ -1,8 +1,8 @@
 {
-  "version": "3.2.21",
-  "build": 49,
-  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.21",
-  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.21/3106-3.2.21-unsigned.ipa",
-  "notes": "修复解锁过程中直接重启：pe_v2 撞 socket 配额后不再 sleep(20) 等 zone 回收，改为立即结束本轮报 -93 换新一轮。3.2.20 日志显示释放 8 页后进入第一次「等待 zone 回收」即 panic。同时释放 wired 页时校验 mach_vm_deallocate 是否成功，失败则不计入已释放并跳过该页。",
+  "version": "3.2.22",
+  "build": 50,
+  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.22",
+  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.22/3106-3.2.22-unsigned.ipa",
+  "notes": "修复解锁一直失败：socket 配额耗尽时用 FAILURE() 结束，而 FAILURE 是 longjmp，会直接中止整条链，日志里只有 round 1 就报 -93，后面 9 轮的配额完全没用上。现改为 break 结束当前轮，交给下一轮重新分配 2GB。",
   "published": "2026-12-21"
 }
