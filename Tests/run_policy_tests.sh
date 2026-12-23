@@ -92,12 +92,21 @@ if [ -z "$QUOTA_BLOCK" ]; then
   echo "FAIL: socket quota block not found" >&2
   exit 1
 fi
-if ! printf '%s' "$QUOTA_BLOCK" | grep -qF -- 'break;'; then
+# Strip comment lines before asserting: the block's own explanatory text names
+# FAILURE(), and matching that would fail the guard for the wrong reason.
+QUOTA_CODE=$(printf '%s\n' "$QUOTA_BLOCK" | grep -v '^[[:space:]]*//')
+if ! printf '%s\n' "$QUOTA_CODE" | grep -qF -- 'break;'; then
   echo "FAIL: an exhausted socket quota must break out of the round, not abort the chain" >&2
   exit 1
 fi
-if printf '%s' "$QUOTA_BLOCK" | grep -qF -- 'FAILURE('; then
+if printf '%s\n' "$QUOTA_CODE" | grep -qF -- 'FAILURE('; then
   echo "FAIL: socket quota block still longjmps out of the whole chain" >&2
+  exit 1
+fi
+# FAIL_ZONE_TRIM_EXHAUSTED may stay in the error-code table, but pe_v2 must not
+# return it: that is the exact call that tore down the chain.
+if grep -qF -- 'FAILURE(FAIL_ZONE_TRIM_EXHAUSTED)' "$KERNEL"; then
+  echo "FAIL: pe_v2 still aborts the chain with -93" >&2
   exit 1
 fi
 
